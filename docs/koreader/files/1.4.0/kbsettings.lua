@@ -192,6 +192,98 @@ function kbsettings.getOpdsBase()
     return kbsettings.getServer() .. "/api/opds/" .. key
 end
 
+-- 书架显示名称（空或超长时回退默认；仅用于界面显示）
+local DEFAULT_SHELF_NAME = "我的书架"
+function kbsettings.getDefaultShelfName()
+    return DEFAULT_SHELF_NAME
+end
+
+function kbsettings.getShelfName()
+    local s = trim(get():readSetting("shelf_name"))
+    if s == "" then return DEFAULT_SHELF_NAME end
+    if #s > 96 then s = s:sub(1, 96) end
+    return s
+end
+
+function kbsettings.setShelfName(name)
+    local s = trim(name)
+    if #s > 48 then s = s:sub(1, 48) end
+    get():saveSetting("shelf_name", s)
+    get():flush()
+end
+
+-- 首页顶部是否显示阅读概览（默认开）
+function kbsettings.getShowStatsHome()
+    local v = get():readSetting("show_stats_home")
+    if v == nil then return true end
+    return v and true or false
+end
+
+function kbsettings.setShowStatsHome(on)
+    get():saveSetting("show_stats_home", on and true or false)
+    get():flush()
+end
+
+-- 从 Kavita 系列打开的阅读上下文，用于 KOReader 重启后仍能识别「下一话」。
+-- 只持久化安全字段：绝不保存 download_url / cover / href / api key。
+local function clean_book_for_disk(b)
+    if type(b) ~= "table" then return nil end
+    local out = {}
+    if type(b.text) == "string" then out.text = b.text:sub(1, 512) end
+    if type(b.filename) == "string" then out.filename = b.filename:sub(1, 512) end
+    if type(b.format) == "string" then out.format = b.format:sub(1, 16) end
+    if type(b.mime) == "string" then out.mime = b.mime:sub(1, 128) end
+    if type(b.size) == "number" then out.size = b.size end
+    if type(b.pages) == "number" then out.pages = b.pages end
+    if type(b.progress) == "number" then out.progress = b.progress end
+    if type(b.is_continue) == "boolean" then out.is_continue = b.is_continue end
+    return out
+end
+
+function kbsettings.setReadingSession(sess)
+    if type(sess) ~= "table" or type(sess.path) ~= "string" or sess.path == "" then
+        get():saveSetting("reading_session", nil)
+        get():flush()
+        return
+    end
+    local books = {}
+    for _, b in ipairs(sess.books or {}) do
+        local cb = clean_book_for_disk(b)
+        if cb and (cb.filename or cb.text) then
+            books[#books + 1] = cb
+        end
+    end
+    if #books == 0 then
+        get():saveSetting("reading_session", nil)
+        get():flush()
+        return
+    end
+    local clean = {
+        path = sess.path:sub(1, 1024),
+        series_title = type(sess.series_title) == "string" and sess.series_title:sub(1, 512) or "",
+        series_id = (type(sess.series_id) == "string" or type(sess.series_id) == "number")
+            and tostring(sess.series_id):sub(1, 64) or nil,
+        index = tonumber(sess.index) or 1,
+        label = type(sess.label) == "string" and sess.label:sub(1, 512) or "",
+        books = books,
+    }
+    get():saveSetting("reading_session", clean)
+    get():flush()
+end
+
+function kbsettings.getReadingSession()
+    local v = get():readSetting("reading_session")
+    if type(v) ~= "table" then return nil end
+    if type(v.path) ~= "string" or v.path == "" then return nil end
+    if type(v.books) ~= "table" or #v.books == 0 then return nil end
+    return v
+end
+
+function kbsettings.clearReadingSession()
+    get():saveSetting("reading_session", nil)
+    get():flush()
+end
+
 -- 重置缓存（设置改变后调用）
 function kbsettings.reload()
     settings = nil

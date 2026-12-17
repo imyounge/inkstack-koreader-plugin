@@ -25,9 +25,10 @@ local kbcover = require("kbcover")
 local kbopds = require("kbopds")
 local kbpages = require("kbpages")
 local kbsettings = require("kbsettings")
+local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
-local PLUGIN_VERSION = "1.3.2"
+local PLUGIN_VERSION = "1.4.0"
 
 local KavitaBooks = WidgetContainer:extend{
     name = "kavitabooks",
@@ -55,6 +56,7 @@ function KavitaBooks:init()
         if ok_file and doc_file then
             pcall(function() kbpages.noteReaderDocumentOpened(doc_file) end)
         end
+        self:installEndOfBookHook()
     end
     -- 启动时清理上次中断下载/封面缓存残留的 .part/.tmp（只删临时文件，不影响已下载书籍）
     pcall(function() kbpages.cleanupStaleTempFiles() end)
@@ -79,6 +81,24 @@ function KavitaBooks:init()
             end)
         end
     end
+end
+
+-- 文末事件优先接管：ReaderStatus 在 ReaderUI 中排在插件之前，
+-- 如果不先拦截，当 KOReader 设置为「文末打开下一个文件」时会直接按文件夹相邻文件跳转，
+-- 抢在 Kavita 的「下一话」判断之前执行。这里只包装当前 ReaderUI 实例，不改内核文件。
+function KavitaBooks:installEndOfBookHook()
+    local ui = self.ui
+    if not (ui and ui.document) then return end
+    local rs = ui.status or (ui.readerstatus)
+    if not rs or rs._kavitabooks_end_hooked then return end
+    local orig = rs.onEndOfBook
+    rs.onEndOfBook = function(rs_self, ...)
+        local ok, handled = pcall(function() return kbpages.handleEndOfBook(self) end)
+        if ok and handled then return true end
+        if orig then return orig(rs_self, ...) end
+    end
+    rs._kavitabooks_end_hooked = true
+    logger.dbg("KavitaBooks: EndOfBook hook installed")
 end
 
 -- 在 F1 菜单顶栏注册独立的 Kavita 图标 tab（类似内置的文件/历史/搜索图标）。
@@ -128,7 +148,7 @@ function KavitaBooks:addToMainMenu(menu_items)
     else
         -- 回退：顶栏注入不可用时，只在「搜索」标签下提供文字入口
         menu_items.kavitabooks = {
-            text = _("Kavita 书架"),
+            text = kbsettings.getShelfName(),
             sorting_hint = "search",
             callback = close_then_show,
         }
@@ -311,6 +331,105 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                         end
                         kbsettings.setDownloadDir(dir)
                         self:clearViewCaches()
+                        UIManager:close(dialog)
+                        if on_saved then UIManager:nextTick(on_saved) end
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+-- 书架显示名称编辑（留空恢复默认）
+function KavitaBooks:showShelfNameDialog(on_saved)
+    local dialog
+    dialog = MultiInputDialog:new{
+        title = _("书架名称"),
+        fields = {
+            {
+                description = T(_("显示在顶部，留空恢复默认「%1」"), kbsettings.getDefaultShelfName()),
+                text = kbsettings.getShelfName(),
+                hint = _("例如：我的书架"),
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("取消"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                        if on_saved then UIManager:nextTick(on_saved) end
+                    end,
+                },
+                {
+                    text = _("保存"),
+                    callback = function()
+                        local fields = dialog:getFields()
+                        local name = trim(fields[1] or "")
+                        if #util.splitToChars(name) > 24 then
+                            UIManager:show(InfoMessage:new{
+                                text = _("书架名称最多 24 个字"),
+                                timeout = 4,
+                            })
+                            return
+                        end
+                        kbsettings.setShelfName(name)
+                        UIManager:close(dialog)
+                        if on_saved then UIManager:nextTick(on_saved) end
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
+-- 阅读目标编辑（daily 分钟 / yearly 本）
+function KavitaBooks:showStatsGoalDialog(kind, on_saved)
+    local is_daily = kind == "daily"
+    local current = is_daily and kbstats.getDailyGoalMinutes() or kbstats.getYearlyGoalBooks()
+    local dialog
+    dialog = MultiInputDialog:new{
+        title = is_daily and _("每日阅读目标") or _("年度阅读目标"),
+        fields = {
+            {
+                description = is_daily and _("每天阅读多少分钟（1–600）") or _("今年读完多少本书（1–999）"),
+                text = tostring(current),
+                hint = is_daily and "15" or "12",
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("取消"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                        if on_saved then UIManager:nextTick(on_saved) end
+                    end,
+                },
+                {
+                    text = _("保存"),
+                    callback = function()
+                        local fields = dialog:getFields()
+                        local raw = trim(fields[1] or "")
+                        local n = tonumber(raw)
+                        if not n or n < 1 or n > (is_daily and 600 or 999) or n ~= math.floor(n) then
+                            UIManager:show(InfoMessage:new{
+                                text = is_daily and _("请输入 1–600 的整数") or _("请输入 1–999 的整数"),
+                                timeout = 4,
+                            })
+                            return
+                        end
+                        if is_daily then
+                            kbstats.setDailyGoalMinutes(n)
+                        else
+                            kbstats.setYearlyGoalBooks(n)
+                        end
                         UIManager:close(dialog)
                         if on_saved then UIManager:nextTick(on_saved) end
                     end,
@@ -709,6 +828,33 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
+                text = T(_("书架名称：%1…"), kbsettings.getShelfName()),
+                callback = function()
+                    close_hub()
+                    self:showShelfNameDialog(function() self:showSettingsDialog(on_saved) end)
+                end,
+            },
+        },
+        {
+            {
+                text = _("阅读目标与统计…"),
+                callback = function()
+                    close_hub()
+                    kbpages.showStats(self)
+                end,
+            },
+        },
+        {
+            {
+                text = T(_("首页显示阅读概览：%1"), kbsettings.getShowStatsHome() and _("开") or _("关")),
+                callback = function()
+                    kbsettings.setShowStatsHome(not kbsettings.getShowStatsHome())
+                    reopen_hub()
+                end,
+            },
+        },
+        {
+            {
                 text = T(_("Kavita REST API（可选）：%1 · %2"),
                     enabled and _("开") or _("关"), rest_status_text()),
                 callback = function()
@@ -808,7 +954,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
     }
     hub = ButtonDialog:new{
-        title = _("Kavita 书架设置"),
+        title = T(_("%1设置"), kbsettings.getShelfName()),
         buttons = buttons,
     }
     UIManager:show(hub)
@@ -818,11 +964,27 @@ end
 -- 只监听 KOReader 标准事件，不改内核也不依赖 SimpleUI 私有实现；内部重载由 kbpages 侧过滤。
 function KavitaBooks:onCloseDocument()
     if self.ui and self.ui.document then
-        local file
+        local file, progress
         local ok_file, doc_file = pcall(function() return self.ui.document.file end)
         if ok_file then file = doc_file end
+        pcall(function()
+            if self.ui.doc_settings and self.ui.doc_settings.readSetting then
+                progress = self.ui.doc_settings:readSetting("percent_finished")
+            end
+        end)
+        pcall(function() kbpages.noteReaderClosed(file, progress) end)
         pcall(function() kbpages.handleDocumentClosed(file) end)
     end
+end
+
+function KavitaBooks:onReaderReady()
+    if self.ui and self.ui.document then
+        pcall(function() kbpages.noteReaderReady(self) end)
+    end
+end
+
+function KavitaBooks:onPageUpdate()
+    pcall(function() kbpages.noteReaderActivity() end)
 end
 
 -- 读完一话（翻到文末后再翻页）时触发：从 Kavita 系列打开的书弹出「退出 / 接着下一话」
@@ -837,6 +999,7 @@ end
 
 function KavitaBooks:onFlushSettings()
     kbsettings.flush()
+    kbstats.flush()
 end
 
 return KavitaBooks

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.4.0 — 2026-12-17
+
+- Opening a book now keeps the bookshelf underneath until the reader is ready, avoiding a flash back to the file manager / SimpleUI on Kindle.
+- Failed opens stay on the bookshelf with a message instead of falling back to the file manager.
+- End-of-volume prompt now finds the next volume by Kavita series order; reading sessions are persisted and can be restored from disk after a restart.
+- Customizable bookshelf title (default 「我的书架」).
+- Added local reading goals and statistics: daily goal progress, reading streak, weekly check-ins, books finished this year, and a home-screen summary.
+
 ## v1.3.2 — 2026-12-17
 
 - 新增系列读完一话后的提示：可「接着看下一话 / 退出」；最后一话可「退出到书架 / 留在此页」。

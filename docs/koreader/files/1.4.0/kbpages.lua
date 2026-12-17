@@ -12,6 +12,8 @@ local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
 local GestureRange = require("ui/gesturerange")
+local HorizontalGroup = require("ui/widget/horizontalgroup")
+local HorizontalSpan = require("ui/widget/horizontalspan")
 local InfoMessage = require("ui/widget/infomessage")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local NetworkMgr = require("ui/network/manager")
@@ -35,12 +37,20 @@ local kbcover = require("kbcover")
 local kbdownload = require("kbdownload")
 local kbopds = require("kbopds")
 local kbsettings = require("kbsettings")
+local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
 local kbpages = {}
 
 local Screen = Device.screen
 local function px(n) return Screen:scaleBySize(n) end
+local function text_height_px(fs, bold)
+    local tw = TextWidget:new{ text = "测Ag", face = Font:getFace("cfont", fs), bold = bold and true or false }
+    local sz = tw:getSize()
+    local h = sz.h
+    if tw.free then tw:free() end
+    return h
+end
 -- 与 kbgrid 相同的 EPDC 串行化保护：修改 Screen.bb 或立即 forceRePaint 前，等上一次墨水屏刷新扫描完成。
 local function wait_epdc()
     if Device:hasEinkScreen() and Screen and Screen.refreshWaitForLast then
@@ -61,6 +71,30 @@ local reading_session = nil
 -- 读完一话弹窗（仅内存态，避免重复弹出）
 local end_prompt_widget = nil
 local end_prompt_actions = nil
+-- 打开书籍的过渡状态：ReaderUI 真正显示前保留书架页面，避免露出底层 SimpleUI/FileManager
+local pending_open = nil
+local pending_open_seq = 0
+local persist_reading_session
+local restore_reading_session_for_file
+local refresh_session_books
+
+-- 从 series_item 中提取可安全持久化的数字系列 id（绝不保存带 API Key 的 href）
+local function extract_series_id(series_item)
+    if type(series_item) ~= "table" then return nil end
+    local href = series_item.href
+    if type(href) == "string" then
+        local tail = href:match("/(%d+)/?$")
+        if tail then return tail end
+    end
+    local id = series_item.id
+    if type(id) == "number" then return tostring(id) end
+    if type(id) == "string" then
+        if id:match("^%d+$") then return id end
+        local tail = id:match("(%d+)$")
+        if tail then return tail end
+    end
+    return nil
+end
 
 local function remember(widget)
     table.insert(open_widgets, widget)
@@ -220,6 +254,10 @@ end
 
 -- ReaderUI 插件实例 init 时调用：忽略内部重载（同一文件），但用户在别处换了另一本书则清掉返回状态
 function kbpages.noteReaderDocumentOpened(file)
+    -- 即使不是从书架直接打开（例如 KOReader 重启后从历史记录进入），也恢复上次的系列上下文
+    if file and file ~= "" then
+        restore_reading_session_for_file(file)
+    end
     local st = return_state
     if not st then return end
     if file and st.file and file ~= st.file then
@@ -228,6 +266,40 @@ function kbpages.noteReaderDocumentOpened(file)
         return
     end
     st.opened = true
+end
+
+function kbpages.noteReaderReady(plugin)
+    local ui = plugin and plugin.ui
+    if not (ui and ui.document) then return end
+    local okf, file = pcall(function() return ui.document.file end)
+    if not okf or not file then return end
+    local sess = restore_reading_session_for_file(file)
+    if sess then
+        kbstats.startReading(file, {
+            series = sess.series_title,
+            series_id = sess.series_id,
+            title = sess.label or (sess.book and sess.book.text) or "",
+        })
+    end
+end
+
+function kbpages.noteReaderActivity()
+    kbstats.touchReading()
+end
+
+-- 关闭阅读器时停止计时；如果进度已到 99% 也记入今年读完
+function kbpages.noteReaderClosed(closed_file, progress)
+    kbstats.stopReading(closed_file)
+    if closed_file and progress and tonumber(progress) and tonumber(progress) >= 0.99 then
+        local sess = reading_session
+        if sess and sess.path == closed_file then
+            kbstats.recordFinished(closed_file, {
+                title = sess.label or (sess.book and sess.book.text) or "",
+                series = sess.series_title,
+                series_id = sess.series_id,
+            })
+        end
+    end
 end
 
 -- 按快照依次重建页面栈：首页→资料库→卷册；上层关闭后自然露出下层
@@ -276,6 +348,106 @@ local function shorten_chars(text, max_chars)
     local chars = util.splitToChars(s)
     if #chars <= max_chars then return s end
     return table.concat(chars, "", 1, math.max(1, max_chars - 1)) .. "…"
+end
+
+persist_reading_session = function()
+    local sess = reading_session
+    if not sess or not sess.path or not sess.books or #sess.books == 0 then
+        return
+    end
+    local sid = sess.series_id or extract_series_id(sess.series_item)
+    sess.series_id = sid
+    kbsettings.setReadingSession({
+        path = sess.path,
+        series_title = sess.series_title,
+        series_id = sid,
+        index = sess.index,
+        label = sess.label,
+        books = sess.books,
+    })
+end
+
+restore_reading_session_for_file = function(file)
+    if not file or file == "" then return nil end
+    if reading_session and reading_session.path == file then
+        return reading_session
+    end
+    local raw = kbsettings.getReadingSession()
+    if not raw or raw.path ~= file then return nil end
+    local sid = raw.series_id and tostring(raw.series_id) or nil
+    local books = raw.books or {}
+    local idx = tonumber(raw.index) or 1
+    if idx < 1 then idx = 1 elseif idx > #books then idx = #books end
+    local sess = {
+        series_title = raw.series_title or "",
+        series_id = sid,
+        series_item = { id = sid, text = raw.series_title or "" },
+        books = books,
+        index = idx,
+        book = books[idx],
+        label = raw.label or "",
+        path = file,
+        _restored = true,
+    }
+    reading_session = sess
+    logger.info("KavitaBooks: reading session restored from disk", tostring(raw.series_title), tostring(idx))
+    return sess
+end
+
+-- 从磁盘恢复的会话不包含 download_url：需要下载下一话时重新拉一次系列 OPDS
+refresh_session_books = function(sess, cb)
+    local sid = sess and (sess.series_id or extract_series_id(sess.series_item))
+    if not sid then
+        cb(false, _("缺少系列信息，无法读取下一话"))
+        return
+    end
+    sess.series_id = tostring(sid)
+    NetworkMgr:runWhenConnected(function()
+        local url = kbopds.series_url(tonumber(sid) or sid)
+        local feed, err = kbopds.fetchFeed(url)
+        if not feed then
+            cb(false, err or _("无法读取系列"))
+            return
+        end
+        local list = kbopds.parse_feed(feed, "book")
+        local valid = {}
+        for _, b in ipairs(list or {}) do
+            if b.download_url then valid[#valid + 1] = b end
+        end
+        if #valid == 0 then
+            cb(false, _("系列中没有可下载的卷册"))
+            return
+        end
+        local target = sess.book or {}
+        local found_idx
+        for i, b in ipairs(valid) do
+            if target.filename and b.filename and b.filename == target.filename then
+                found_idx = i
+                break
+            end
+        end
+        if not found_idx then
+            for i, b in ipairs(valid) do
+                if target.text and b.text and b.text == target.text then
+                    found_idx = i
+                    break
+                end
+            end
+        end
+        if not found_idx and #valid == #(sess.books or {}) then
+            found_idx = math.max(1, math.min(#valid, tonumber(sess.index) or 1))
+        end
+        if not found_idx then
+            cb(false, _("系列内容已变化，无法定位当前卷册"))
+            return
+        end
+        sess.books = valid
+        sess.index = found_idx
+        sess.book = valid[found_idx]
+        sess.series_item = sess.series_item or { id = sess.series_id, text = sess.series_title }
+        persist_reading_session()
+        cb(true)
+    end)
 end
 
 -- 延迟清理阅读上下文：文档内部重载不动，真正关闭阅读器才清
@@ -352,7 +524,7 @@ local function next_chapter_info(session)
     local idx = tonumber(session and session.index) or 0
     for i = idx + 1, #books do
         local b = books[i]
-        if b and b.download_url then
+        if b and (b.filename or b.text) then
             return i, b
         end
     end
@@ -410,11 +582,20 @@ end
 function kbpages.handleEndOfBook(plugin)
     local ui = plugin and plugin.ui
     if not (ui and ui.document) then return false end
-    local sess = reading_session
-    if not sess or not sess.path then return false end
     local okf, doc_file = pcall(function() return ui.document.file end)
-    if not okf or doc_file ~= sess.path then return false end
+    if not okf then return false end
+    local sess = restore_reading_session_for_file(doc_file) or reading_session
+    if not sess or not sess.path or doc_file ~= sess.path then return false end
     if end_prompt_widget and not end_prompt_widget._closing then return true end
+
+    -- 先记录读完（本地统计按年份/路径去重），再弹窗
+    pcall(function()
+        kbstats.recordFinished(doc_file, {
+            title = sess.label or (sess.book and sess.book.text) or "",
+            series = sess.series_title,
+            series_id = sess.series_id,
+        })
+    end)
 
     -- 先移除 KOReader 内置文末弹窗，避免出现两个对话框
     close_builtin_end_dialog()
@@ -453,24 +634,50 @@ function kbpages.handleEndOfBook(plugin)
             end_prompt_actions = nil
         end
         if dialog and not dialog._closing then pcall(UIManager.close, UIManager, dialog) end
-        local ctx = {
-            series_title = sess.series_title,
-            series_item = sess.series_item,
-            books = sess.books,
-            index = next_idx,
-            book = next_book,
-            label = next_title,
-        }
-        UIManager:nextTick(function()
-            local ok_rui, RUI = pcall(require, "apps/reader/readerui")
-            local rui = ok_rui and RUI and RUI.instance
-            local p = (rui and rui.kavitabooks) or plugin
-            if not p or not p.ui then return end
-            kbpages.downloadAndOpen(p, sess.series_title, next_book, {
-                preserve_return = true,
-                chapter_context = ctx,
-            })
-        end)
+        local function proceed(book)
+            local ctx = {
+                series_title = sess.series_title,
+                series_item = sess.series_item,
+                series_id = sess.series_id,
+                books = sess.books,
+                index = next_idx,
+                book = book,
+                label = next_title,
+            }
+            UIManager:nextTick(function()
+                local ok_rui, RUI = pcall(require, "apps/reader/readerui")
+                local rui = ok_rui and RUI and RUI.instance
+                local p = (rui and rui.kavitabooks) or plugin
+                if not p or not p.ui then return end
+                kbpages.downloadAndOpen(p, sess.series_title, book, {
+                    preserve_return = true,
+                    chapter_context = ctx,
+                })
+            end)
+        end
+        local next_path_local = select(2, kbpages.bookPath(sess.series_title, next_book))
+        if next_book.download_url or kbpages.isValidLocalFile(next_path_local) then
+            proceed(next_book)
+        else
+            -- 重启后恢复的会话没有带下载地址：联网刷新系列列表后再下载下一话
+            local busy = show_busy(_("正在读取下一话…"))
+            refresh_session_books(sess, function(ok, err)
+                close_busy(busy)
+                if not ok then
+                    show_error(err, _("无法打开下一话"))
+                    return
+                end
+                local _, nb = next_chapter_info(sess)
+                if not nb then
+                    show_error(_("已经没有下一话"), _("无法打开下一话"))
+                    return
+                end
+                next_idx = sess.index + 1
+                next_book = sess.books[next_idx] or nb
+                next_title = chapter_display_title(sess.series_title, next_book.text or _("下一话"))
+                proceed(next_book)
+            end)
+        end
     end
 
     local buttons
@@ -1663,7 +1870,7 @@ function kbpages.showHome(plugin, opts)
         local base = opts.use_cache and kbpages._home_cache or nil
         if not base then
             kbpages._lib_cache = {}
-            local busy = show_busy(_("正在加载 Kavita 书架…"))
+            local busy = show_busy(T(_("正在加载%1…"), kbsettings.getShelfName()))
             local lib_feed, err = kbopds.fetchFeed(kbopds.libraries_url())
             if not lib_feed then
                 close_busy(busy)
@@ -1711,6 +1918,12 @@ function kbpages.showHome(plugin, opts)
         local sort_options = HOME_SORTS
         local sort_mode = kbsettings.getSortMode(sort_context)
         local items, n_on, n_recent = build_home_items(base, sort_mode)
+        if kbsettings.getShowStatsHome() then
+            table.insert(items, 1, {
+                kind = "custom",
+                build = function(menu) return kbpages.buildStatsHomeWidget(menu) end,
+            })
+        end
         local libraries = base.libraries or {}
         local subtitle = T(_("最近阅读 %1 · 最近添加 %2"), n_on, n_recent)
         if base.source then
@@ -1726,7 +1939,7 @@ function kbpages.showHome(plugin, opts)
             kbpages.showHome(plugin, { use_cache = true })
         end
         grid = KbGrid:new{
-            title = _("Kavita 书架"),
+            title = kbsettings.getShelfName(),
             subtitle = subtitle,
             item_table = items,
             library_list = libraries,
@@ -1798,11 +2011,233 @@ function kbpages.onHomeSelect(plugin, grid, item, cell)
     end
 end
 
+local function safe_series_cover_url(series_id)
+    if not series_id or series_id == "" then return nil end
+    local server = kbsettings.getServer()
+    if server == "" then return nil end
+    return string.format("%s/api/image/series-cover?seriesId=%s", server, tostring(series_id))
+end
+
+function kbpages.buildStatsSummaryWidget(menu, summary)
+    summary = summary or kbstats.summary()
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(28)
+    if w < px(120) then w = px(120) end
+    local line1 = TextWidget:new{
+        text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds)),
+        face = Font:getFace("cfont", 22),
+        bold = true,
+    }
+    local line2 = TextWidget:new{
+        text = T(_("目标 %1 分钟/天 · 今年读完 %2/%3 本"),
+            summary.daily_goal_minutes, summary.year_count, summary.yearly_goal),
+        face = Font:getFace("cfont", 12),
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+    }
+    local bar = ProgressWidget:new{
+        width = w, height = px(7),
+        margin_h = 1, margin_v = 1, radius = px(3), bordersize = 1,
+        bordercolor = Blitbuffer.COLOR_BLACK,
+        bgcolor = Blitbuffer.COLOR_GRAY_E,
+        fillcolor = Blitbuffer.COLOR_BLACK,
+        percentage = (summary.today_pct or 0) / 100,
+    }
+    local dots = {}
+    for _, d in ipairs(summary.week or {}) do
+        dots[#dots + 1] = tostring(d.label or "") .. (d.done and "●" or "○")
+    end
+    local line3 = TextWidget:new{
+        text = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
+        face = Font:getFace("cfont", 13),
+        bold = true,
+    }
+    local line4 = TextWidget:new{
+        text = table.concat(dots, "  "),
+        face = Font:getFace("cfont", 13),
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+    }
+    return FrameContainer:new{
+        bordersize = 1, margin = 0,
+        padding_top = px(10), padding_bottom = px(10),
+        padding_left = px(12), padding_right = px(12),
+        color = Blitbuffer.COLOR_GRAY_D,
+        background = Blitbuffer.COLOR_WHITE,
+        VerticalGroup:new{
+            align = "left",
+            line1,
+            VerticalSpan:new{ width = px(3) },
+            line2,
+            VerticalSpan:new{ width = px(6) },
+            bar,
+            VerticalSpan:new{ width = px(6) },
+            line3,
+            VerticalSpan:new{ width = px(2) },
+            line4,
+        },
+    }
+end
+
+function kbpages.buildStatsHomeWidget(menu)
+    local summary = kbstats.summary()
+    local text = T(_("今日阅读 %1 · 连续 %2 天 · 今年读完 %3/%4 本"),
+        kbstats.formatMinutes(summary.today_seconds),
+        summary.streak or 0, summary.year_count or 0, summary.yearly_goal or 0)
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(36)
+    return TextBoxWidget:new{
+        text = text,
+        face = Font:getFace("cfont", 13),
+        width = w,
+        height = math.ceil(text_height_px(13) * 1.15),
+        alignment = "center",
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+    }
+end
+
+function kbpages.buildStatsEmptyWidget(menu)
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(48)
+    return TextBoxWidget:new{
+        text = _("今年还没有读完的书。\n从书架打开一本书读到结尾，就会记录在这里。"),
+        face = Font:getFace("cfont", 14),
+        width = w,
+        height = math.ceil(text_height_px(14) * 2.6),
+        alignment = "center",
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+    }
+end
+
+function kbpages.showStats(plugin)
+    local old = kbpages._stats_grid
+    if old and not old._closing then
+        forget(old)
+        UIManager:close(old)
+    end
+    local summary = kbstats.summary()
+    local entries = {}
+    entries[#entries + 1] = {
+        kind = "custom",
+        build = function(menu) return kbpages.buildStatsSummaryWidget(menu, summary) end,
+    }
+    entries[#entries + 1] = {
+        kind = "header",
+        text = T(_("今年读完的图书（%1/%2）"), summary.year_count, summary.yearly_goal),
+    }
+    if summary.year_count == 0 then
+        entries[#entries + 1] = {
+            kind = "custom",
+            build = function(menu) return kbpages.buildStatsEmptyWidget(menu) end,
+        }
+    else
+        for i, b in ipairs(summary.year_books) do
+            entries[#entries + 1] = {
+                kind = "statbook",
+                text = b.title or _("未命名"),
+                cover = safe_series_cover_url(b.series_id),
+                _stat_index = i,
+            }
+        end
+    end
+    local grid
+    grid = KbGrid:new{
+        title = T(_("%1 · 阅读目标"), kbsettings.getShelfName()),
+        subtitle = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
+        item_table = entries,
+        view_mode = "grid",
+        left_button_cb = function(g)
+            kbpages.showStatsMenu(plugin, g)
+        end,
+        close_cb = function(g)
+            forget(g)
+            if kbpages._stats_grid == g then kbpages._stats_grid = nil end
+        end,
+    }
+    remember(grid)
+    kbpages._stats_grid = grid
+    kbpages._dev_last_grid = grid
+    UIManager:show(grid)
+    return grid
+end
+
+function kbpages.showStatsMenu(plugin, grid)
+    local summary = kbstats.summary()
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("%1 · 阅读目标设置"), kbsettings.getShelfName()),
+        buttons = {
+            {
+                {
+                    text = T(_("每日目标：%1 分钟…"), summary.daily_goal_minutes),
+                    callback = function()
+                        UIManager:close(dialog)
+                        if plugin and plugin.showStatsGoalDialog then
+                            plugin:showStatsGoalDialog("daily", function()
+                                kbpages.showStats(plugin)
+                            end)
+                        end
+                    end,
+                },
+            },
+            {
+                {
+                    text = T(_("年度目标：%1 本…"), summary.yearly_goal),
+                    callback = function()
+                        UIManager:close(dialog)
+                        if plugin and plugin.showStatsGoalDialog then
+                            plugin:showStatsGoalDialog("yearly", function()
+                                kbpages.showStats(plugin)
+                            end)
+                        end
+                    end,
+                },
+            },
+            {
+                {
+                    text = T(_("首页显示阅读概览：%1"), kbsettings.getShowStatsHome() and _("开") or _("关")),
+                    callback = function()
+                        kbsettings.setShowStatsHome(not kbsettings.getShowStatsHome())
+                        UIManager:close(dialog)
+                        UIManager:show(InfoMessage:new{
+                            text = kbsettings.getShowStatsHome() and _("首页阅读概览已开启（下次打开书架生效）") or _("首页阅读概览已关闭（下次打开书架生效）"),
+                            timeout = 3,
+                        })
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("清空阅读统计"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        local confirm
+                        confirm = ConfirmBox:new{
+                            text = _("将清空阅读时长、连续天数和今年读完的图书记录，确定？"),
+                            ok_text = _("清空"),
+                            ok_callback = function()
+                                UIManager:close(confirm)
+                                kbstats.clearAll()
+                                kbpages.showStats(plugin)
+                            end,
+                            cancel_text = _("取消"),
+                            cancel_callback = function() UIManager:close(confirm) end,
+                        }
+                        UIManager:show(confirm)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("关闭"),
+                    callback = function() UIManager:close(dialog) end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
 function kbpages.showHomeMenu(plugin, grid)
     local dialog
     local src = kbpages._home_cache and kbpages._home_cache.source or kbapi.mode_name()
     dialog = ButtonDialog:new{
-        title = T(_("Kavita 书架 · 数据源：%1"), src),
+        title = T(_("%1 · 数据源：%2"), kbsettings.getShelfName(), src),
         buttons = {
             {
                 {
@@ -1811,6 +2246,15 @@ function kbpages.showHomeMenu(plugin, grid)
                         UIManager:close(dialog)
                         kbpages.closeAll()
                         kbpages.showHome(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读目标与统计…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages.showStats(plugin)
                     end,
                 },
             },
@@ -2237,6 +2681,7 @@ function kbpages.showSeriesMenu(plugin, title, series_item, books, opts)
         return {
             series_title = title,
             series_item = series_item,
+            series_id = extract_series_id(series_item),
             books = books,
             index = entry.series_index,
             book = entry.book,
@@ -2631,42 +3076,107 @@ end
 
 function kbpages.openLocalFile(plugin, path, opts)
     opts = opts or {}
+    local old_session = reading_session
     local ctx = opts.chapter_context
     if ctx and ctx.book then
         reading_session = {
             series_title = ctx.series_title,
             series_item = ctx.series_item,
+            series_id = ctx.series_id or extract_series_id(ctx.series_item),
             books = ctx.books or {},
             index = tonumber(ctx.index),
             book = ctx.book,
             label = ctx.label or chapter_display_title(ctx.series_title, ctx.book.text),
             path = path,
         }
+        persist_reading_session()
     else
         reading_session = nil
     end
-    if opts.preserve_return and return_state then
-        -- 同一本书内切换到下一话：沿用最初的书架页面栈，只更新当前文档路径
-        return_state.file = path
-        return_state.opened = false
-        logger.info("KavitaBooks: chapter switch keeps return snapshot", tostring(path))
-    else
-        kbpages.beginOpeningBook(plugin, path)
-    end
-    kbpages.closeAll()
-    local ui = plugin.ui
+    local ui = plugin and plugin.ui
     if not ui then
         logger.warn("KavitaBooks: no ui to open file")
         kbpages.clearReturnState()
         reading_session = nil
         return
     end
-    UIManager:nextTick(function()
-        if ui.document then
-            ui:switchDocument(path)
-        else
-            ui:openFile(path)
+    if opts.preserve_return and return_state then
+        -- 同一本书内切换到下一话：沿用最初的书架页面栈，只更新当前文档路径
+        return_state.file = path
+        return_state.opened = false
+        logger.info("KavitaBooks: chapter switch keeps return snapshot", tostring(path))
+        local ok, err = pcall(function()
+            if ui.document then
+                ui:switchDocument(path)
+            else
+                ui:openFile(path)
+            end
+        end)
+        if not ok then
+            reading_session = old_session
+            logger.warn("KavitaBooks: switch chapter failed", tostring(err))
+            show_error(err, _("无法打开下一话"))
         end
+        return
+    end
+
+    kbpages.beginOpeningBook(plugin, path)
+
+    -- 若上一次打开还在等待结果，作废它的 watcher
+    if pending_open then
+        pending_open.token = -1
+    end
+    pending_open_seq = pending_open_seq + 1
+    local token = pending_open_seq
+    pending_open = { token = token, path = path }
+
+    local function abort_open(reason)
+        if pending_open and pending_open.token == token then
+            pending_open = nil
+        end
+        kbpages.clearReturnState()
+        if reading_session and reading_session.path == path then
+            reading_session = old_session
+        end
+        logger.warn("KavitaBooks: open failed, stay on bookshelf", tostring(reason))
+    end
+
+    local function close_pages_when_reader_ready(tries)
+        if not pending_open or pending_open.token ~= token then return end
+        local ok_rui, RUI = pcall(require, "apps/reader/readerui")
+        local rui = ok_rui and RUI and RUI.instance
+        if rui and rui.document then
+            local okf, df = pcall(function() return rui.document.file end)
+            if okf and df == path then
+                pending_open = nil
+                -- 此时 ReaderUI 已全屏显示在书架之上，再关闭下面的页面就不会露出 SimpleUI
+                logger.info("KavitaBooks: reader ready, closing bookshelf behind reader", tostring(path))
+                kbpages.closeAll()
+                return
+            end
+        end
+        if tries <= 0 then
+            abort_open("reader did not appear")
+            return
+        end
+        UIManager:scheduleIn(0.1, function() close_pages_when_reader_ready(tries - 1) end)
+    end
+
+    UIManager:nextTick(function()
+        if not pending_open or pending_open.token ~= token then return end
+        local ok, err = pcall(function()
+            if ui.document then
+                ui:switchDocument(path)
+            else
+                ui:openFile(path)
+            end
+        end)
+        if not ok then
+            abort_open(err)
+            show_error(err, _("无法打开书籍"))
+            return
+        end
+        close_pages_when_reader_ready(60)
     end)
 end
 
@@ -3100,6 +3610,32 @@ function kbpages.devAuto(plugin, action)
         elseif kind == "returnstate" then
             logger.info("KavitaBooks: devAuto returnstate", kbpages.getReturnStateDebug())
             next_step(0.5)
+            return
+        elseif kind == "stats" then
+            kbpages.showStats(plugin)
+            next_step(1.4)
+            return
+        elseif kind == "statsdump" then
+            local s = kbstats.summary()
+            local names = {}
+            for _, b in ipairs(s.year_books or {}) do
+                names[#names + 1] = tostring(b.title)
+            end
+            logger.info("KavitaBooks: devAuto statsdump",
+                "today=" .. tostring(s.today_seconds),
+                "goal=" .. tostring(s.daily_goal_minutes),
+                "pct=" .. tostring(s.today_pct),
+                "streak=" .. tostring(s.streak),
+                "week_active=" .. tostring(s.week_active),
+                "year_count=" .. tostring(s.year_count),
+                "yearly_goal=" .. tostring(s.yearly_goal),
+                "books=" .. table.concat(names, " | "))
+            next_step(0.6)
+            return
+        elseif kind == "shelfname" then
+            kbsettings.setShelfName(arg)
+            logger.info("KavitaBooks: devAuto shelfname", kbsettings.getShelfName())
+            next_step(0.6)
             return
         elseif kind == "openbook" then
             logger.info("KavitaBooks: devAuto openbook", arg)

@@ -1358,7 +1358,42 @@ function KbScrollGrid:_appendHeader(entry)
     }
 end
 
--- 把第 built_items+1 .. up_to 个条目建成单元格并追加到网格 / 列表（支持 kind=="header" 分段标题）
+-- 自定义整行区块（阅读概览卡片等），与分段标题一样强制另起一行、不进入网格列 */
+function KbScrollGrid:_appendCustomBlock(entry)
+    local widget = entry.widget
+    if not widget and entry.build then
+        local ok, w = pcall(entry.build, self)
+        if ok and w then widget = w end
+    end
+    self._open_row = nil
+    local row_idx = #self.row_bounds + 1
+    local top = self.rows_height
+    local h = 0
+    if widget then
+        local ok, sz = pcall(function() return widget:getSize() end)
+        if ok and sz and sz.h then h = sz.h end
+    end
+    h = entry.height or h
+    if h <= 0 then h = px(8) end
+    if widget then
+        table.insert(self.item_group, CenterContainer:new{
+            dimen = Geom:new{ w = self.layout_w, h = h },
+            widget,
+        })
+    else
+        table.insert(self.item_group, VerticalSpan:new{ width = h })
+    end
+    self.rows_height = self.rows_height + h
+    self.row_bounds[row_idx] = {
+        row_num = row_idx,
+        top = top,
+        content_top = top,
+        content_bottom = self.rows_height - 1,
+        bottom = self.rows_height - 1,
+    }
+end
+
+-- 把第 built_items+1 .. up_to 个条目建成单元格并追加到网格 / 列表（支持 kind=="header"/"custom" 整行区块）
 -- 懒加载追加时若上一批最后一行未填满（如 20 个系列按 3 列排会余 1 格），
 -- 继续往这一行里补单元格，避免每加载一页就在网格里留下一个空位。
 function KbScrollGrid:_appendItems(up_to)
@@ -1370,6 +1405,12 @@ function KbScrollGrid:_appendItems(up_to)
         if not entry then break end
         if entry.kind == "header" then
             self:_appendHeader(entry)
+            local row_idx = #self.row_bounds
+            self.cells[i] = { entry = entry, is_header = true, cover_loaded = true, row_idx = row_idx }
+            i = i + 1
+            self.built_items = i - 1
+        elseif entry.kind == "custom" then
+            self:_appendCustomBlock(entry)
             local row_idx = #self.row_bounds
             self.cells[i] = { entry = entry, is_header = true, cover_loaded = true, row_idx = row_idx }
             i = i + 1
@@ -1405,7 +1446,7 @@ function KbScrollGrid:_appendItems(up_to)
             end
             while i <= up_to and cols < self.nb_cols do
                 entry = self.items[i]
-                if not entry or entry.kind == "header" then break end
+                if not entry or entry.kind == "header" or entry.kind == "custom" then break end
                 entry.idx = i
                 if (entry.kind == "series" or entry.kind == "book") and self.local_count_cb then
                     entry.local_count = self.local_count_cb(entry) or 0
@@ -1488,7 +1529,7 @@ function KbScrollGrid:_contentCount(list)
     local n = 0
     for i = 1, #list do
         local it = list[i]
-        if it and it.kind ~= "header" then n = n + 1 end
+        if it and it.kind ~= "header" and it.kind ~= "custom" then n = n + 1 end
     end
     return n
 end
