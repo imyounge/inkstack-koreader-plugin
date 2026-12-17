@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="112" height="112" alt="墨栈 InkStack">
+</p>
+
 # 墨栈 InkStack — KOReader Plugin
 
 [中文](README.md) | [English](README.en.md)
