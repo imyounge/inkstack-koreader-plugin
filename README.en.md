@@ -1,12 +1,9 @@
 <p align="center">
-  <img src="docs/icon.png" width="112" height="112" alt="墨栈 InkStack">
+  <img src="docs/icon.png" width="100" height="100" alt="墨栈 InkStack">
 </p>
-
-# 墨栈 InkStack — KOReader Plugin
-
-[中文](README.md) | [English](README.en.md)
-
-**Turn your self-hosted library into a real bookshelf inside KOReader.** Kavita, generic OPDS and WebDAV sources; cover grid / list browsing; tap to download and read; cross-device progress sync. Works in KOReader on desktop, Android, iOS and jailbroken Kindle.
+<h1 align="center">墨栈 InkStack — KOReader Plugin</h1>
+<p align="center"><a href="README.md">中文</a> | <a href="README.en.md">English</a></p>
+<p align="center"><strong>Turn your self-hosted library into a real bookshelf inside KOReader.</strong> Kavita, generic OPDS and WebDAV sources; cover grid / list browsing; tap to download and read; cross-device progress sync. Works in KOReader on desktop, Android, iOS and jailbroken Kindle.</p>
 
 > Unofficial project, not affiliated with Kavita or KOReader. Personal open-source project; the code and documentation were written largely with AI assistance and maintenance may be irregular. Please review the code before use.
 

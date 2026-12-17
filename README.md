@@ -1,12 +1,9 @@
 <p align="center">
-  <img src="docs/icon.png" width="112" height="112" alt="墨栈 InkStack">
+  <img src="docs/icon.png" width="100" height="100" alt="墨栈 InkStack">
 </p>
-
-# 墨栈 InkStack — KOReader 插件
-
-[中文](README.md) | [English](README.en.md)
-
-**把自建书库变成 KOReader 里一块真正的书架。** 支持 Kavita、通用 OPDS、WebDAV 三种书源，封面网格 / 列表浏览、一键下载即读、跨设备进度同步，适用于桌面、Android、iOS 与越狱 Kindle 上的 KOReader。
+<h1 align="center">墨栈 InkStack — KOReader 插件</h1>
+<p align="center"><a href="README.md">中文</a> | <a href="README.en.md">English</a></p>
+<p align="center"><strong>把自建书库变成 KOReader 里一块真正的书架。</strong> 支持 Kavita、通用 OPDS、WebDAV 三种书源，封面网格 / 列表浏览、一键下载即读、跨设备进度同步，适用于桌面、Android、iOS 与越狱 Kindle 上的 KOReader。</p>
 
 > 非 Kavita / KOReader 官方项目。自用性质的开源项目，代码与文档主要由 AI 辅助生成，维护不定期；使用前请自行审阅代码。
 
