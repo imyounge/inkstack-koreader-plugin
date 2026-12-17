@@ -29,7 +29,7 @@ local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
-local PLUGIN_VERSION = "1.4.2"
+local PLUGIN_VERSION = "1.4.3"
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 

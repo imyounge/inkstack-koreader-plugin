@@ -2151,27 +2151,73 @@ end
 
 function kbpages.buildStatsHomeWidget(menu)
     local summary = kbstats.summary()
-    local today_text
-    if summary.daily_goal_minutes then
-        today_text = T(_("今日阅读 %1/%2 分钟"), kbstats.formatMinutes(summary.today_seconds), summary.daily_goal_minutes)
-    else
-        today_text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds))
-    end
-    local year_text
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(24)
+    if w < px(160) then w = px(160) end
+    local pad_lr = px(12)
+    local inner_w = w - pad_lr * 2 - 2
+
+    local today_label = summary.daily_goal_minutes
+        and T(_("今日阅读 · 目标 %1 分钟"), summary.daily_goal_minutes)
+        or _("今日阅读")
+    local year_value
     if summary.yearly_goal then
-        year_text = T(_("今年读完 %1/%2 本"), summary.year_count or 0, summary.yearly_goal)
+        year_value = T(_("%1/%2 本"), summary.year_count or 0, summary.yearly_goal)
     else
-        year_text = T(_("今年读完 %1 本"), summary.year_count or 0)
+        year_value = T(_("%1 本"), summary.year_count or 0)
     end
-    local text = T(_("%1 · 连续 %2 天 · %3"), today_text, summary.streak or 0, year_text)
-    local w = (menu and menu.layout_w or Screen:getWidth()) - px(36)
-    return TextBoxWidget:new{
-        text = text,
-        face = Font:getFace("cfont", 13),
-        width = w,
-        height = math.ceil(text_height_px(13) * 1.15),
-        alignment = "center",
-        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+
+    local col_w = math.floor((inner_w - 2) / 3)
+    local col_h = text_height_px(18, true) + px(3) + text_height_px(11)
+    local function stat_col(value, label)
+        return CenterContainer:new{
+            dimen = Geom:new{ w = col_w, h = col_h },
+            VerticalGroup:new{
+                align = "center",
+                TextWidget:new{
+                    text = value,
+                    face = Font:getFace("cfont", 18),
+                    bold = true,
+                },
+                VerticalSpan:new{ width = px(3) },
+                TextWidget:new{
+                    text = label,
+                    face = Font:getFace("cfont", 11),
+                    fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+                },
+            },
+        }
+    end
+    local function vdiv()
+        return LineWidget:new{
+            dimen = Geom:new{ x = 0, y = 0, w = 1, h = math.max(1, col_h - px(2)) },
+            background = Blitbuffer.COLOR_GRAY_D,
+        }
+    end
+    local row = HorizontalGroup:new{
+        align = "center",
+        stat_col(kbstats.formatMinutes(summary.today_seconds), today_label),
+        vdiv(),
+        stat_col(T(_("%1 天"), summary.streak or 0), _("连续阅读")),
+        vdiv(),
+        stat_col(year_value, _("今年读完")),
+    }
+    local body = CenterContainer:new{
+        dimen = Geom:new{ x = 0, y = 0, w = inner_w, h = col_h },
+        row,
+    }
+    local card = FrameContainer:new{
+        bordersize = 1, margin = 0, radius = px(8),
+        padding_top = px(10), padding_bottom = px(9),
+        padding_left = pad_lr, padding_right = pad_lr,
+        color = Blitbuffer.COLOR_GRAY_B,
+        background = Blitbuffer.COLOR_WHITE,
+        body,
+    }
+    return VerticalGroup:new{
+        align = "center",
+        VerticalSpan:new{ width = px(8) },
+        card,
+        VerticalSpan:new{ width = px(2) },
     }
 end
 

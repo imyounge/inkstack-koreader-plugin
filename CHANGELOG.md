@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.3 — 2026-12-17
+
+- Redesigned the home-screen reading summary into a compact full-width card: three evenly spaced columns (today's reading / reading streak / books finished this year) with subtle dividers, bold values, and small labels; goal hints appear only when a daily or yearly goal is set.
+
 ## v1.4.2 — 2026-12-17
 
 - Replaced the top-bar entry icon with a custom bookshelf icon (three books on a shelf) so the Kavita Bookshelf entry is easier to recognize; the icon is installed automatically into KOReader's user icons directory and pre-staged during plugin updates.
