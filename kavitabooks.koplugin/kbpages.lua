@@ -30,8 +30,9 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local socket = require("socket")
 local util = require("util")
-local _ = require("gettext")
-local T = require("ffi/util").template
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 
 local KbGrid = require("kbgrid")
 local KBClient = require("kbclient")
@@ -2688,7 +2689,7 @@ function kbpages.showGenericHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("设置"),
+                    text = _("设置…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showSettingsDialog(function()
@@ -2700,7 +2701,7 @@ function kbpages.showGenericHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步（kosync）说明"),
+                    text = _("阅读进度同步（kosync）说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
@@ -3350,7 +3351,7 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("设置"),
+                    text = _("设置…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showSettingsDialog(function()
@@ -3362,7 +3363,7 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步说明"),
+                    text = _("阅读进度同步说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
@@ -4285,7 +4286,7 @@ function kbpages.showHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("设置"),
+                    text = _("设置…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showSettingsDialog(function()
@@ -4297,7 +4298,7 @@ function kbpages.showHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步（kosync）说明"),
+                    text = _("阅读进度同步（kosync）说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
@@ -4323,7 +4324,7 @@ function kbpages.showLibrary(plugin, parent_grid, library_item, libraries, initi
     logger.dbg("KavitaBooks: showLibrary", library_item.text)
     local first_url = library_item.href
     if not first_url then
-        show_error("缺少资料库地址")
+        show_error(_("缺少资料库地址"))
         return
     end
     local function page_url(sp)
@@ -4580,7 +4581,7 @@ end
 function kbpages.openSeries(plugin, series_item, opts)
     local url = series_item.href or kbopds.series_url(series_item.id)
     if not url then
-        show_error("缺少系列地址")
+        show_error(_("缺少系列地址"))
         return
     end
     NetworkMgr:runWhenConnected(function()

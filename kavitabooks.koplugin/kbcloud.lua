@@ -8,6 +8,7 @@ FR-21 配套「云端导入」入口（WebDAV 书源）
 --]]--
 
 local lfs = require("libs/libkoreader-lfs")
+local _ = require("kbi18n")._
 local logger = require("logger")
 local util = require("util")
 local dkjson = require("dkjson")
@@ -100,7 +101,7 @@ end
 local function fallback_record(docHash, ext, source_size)
     return {
         title = docHash:sub(1, 8),
-        author = "未知作者",
+        author = _("未知作者"),
         ext = ext,
         size = source_size,
         added_at = nil,
@@ -148,7 +149,7 @@ function kbcloud.listRemoteBooks(opts)
         if code == 404 then
             return {}, nil, 404, headers
         end
-        return nil, err or "无法读取云端导入目录", code, headers
+        return nil, err or _("无法读取云端导入目录"), code, headers
     end
     local items = {}
     local seen = {}
@@ -166,7 +167,7 @@ function kbcloud.listRemoteBooks(opts)
                     url = e.url or kbwebdav.fileUrl(e.relpath),
                     source_size = e.size,
                     title = meta.title ~= "" and meta.title or hash:sub(1, 8),
-                    author = meta.author ~= "" and meta.author or "未知作者",
+                    author = meta.author ~= "" and meta.author or _("未知作者"),
                     size = meta.size or e.size,
                     added_at = meta.added_at,
                     updated_at = meta.updated_at,
@@ -249,9 +250,9 @@ end
 function kbcloud.downloadBook(plugin, entry, opts)
     opts = opts or {}
     local docHash = tostring(entry.doc_hash or ""):lower()
-    if docHash == "" then return nil, "条目缺少文档哈希" end
-    if kbcloud.isDownloading(docHash) then return nil, "正在下载，请稍候" end
-    if not entry.url or entry.url == "" then return nil, "这本书没有可下载的地址" end
+    if docHash == "" then return nil, _("条目缺少文档哈希") end
+    if kbcloud.isDownloading(docHash) then return nil, _("正在下载，请稍候") end
+    if not entry.url or entry.url == "" then return nil, _("这本书没有可下载的地址") end
     local dir = kbcloud.cloudLocalDir()
 
     local fallback_title = entry.title or entry.doc_hash:sub(1, 8)
@@ -270,7 +271,7 @@ function kbcloud.downloadBook(plugin, entry, opts)
         return nil, tostring(run_err)
     end
     if not path then
-        return nil, err2 or "下载失败"
+        return nil, err2 or _("下载失败")
     end
 
     -- 完整性 + docHash 一致性校验
@@ -279,7 +280,7 @@ function kbcloud.downloadBook(plugin, entry, opts)
         logger.warn("KavitaBooks: cloud downloaded file invalid", why)
         util.removeFile(path)
         kbcloud.scanLocalHashes(true)
-        return nil, "下载文件不完整（" .. tostring(why or "invalid") .. "）"
+        return nil, _("下载文件不完整（") .. tostring(why or "invalid") .. "）"
     end
     local hash
     local ok_h, res = pcall(util.partialMD5, path)
@@ -290,7 +291,7 @@ function kbcloud.downloadBook(plugin, entry, opts)
         logger.warn("KavitaBooks: cloud hash mismatch", docHash:sub(1, 8), hash and hash:sub(1, 8) or "nil")
         util.removeFile(path)
         kbcloud.scanLocalHashes(true)
-        return nil, "文件校验不一致，已取消"
+        return nil, _("文件校验不一致，已取消")
     end
     kbcloud.scanLocalHashes(true)
     return path, filename

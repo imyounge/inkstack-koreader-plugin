@@ -7,8 +7,9 @@ Kavita Books 本地阅读统计（settings/kavitabooks_stats.lua）
 local DataStorage = require("datastorage")
 local LuaSettings = require("luasettings")
 local logger = require("logger")
-local _ = require("gettext")
-local T = require("ffi/util").template
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 
 local kbstats = {}
 

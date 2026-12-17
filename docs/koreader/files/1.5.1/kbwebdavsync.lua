@@ -12,8 +12,9 @@ WebDAV 进度文件协议 v1 客户端（D-27 / FR-19）
 local DataStorage = require("datastorage")
 local LuaSettings = require("luasettings")
 local logger = require("logger")
-local _ = require("gettext")
-local T = require("ffi/util").template
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 local dkjson = require("dkjson")
 
 local kbwebdav = require("kbwebdav")
@@ -249,7 +250,7 @@ function kbwebdavsync.readProgressDetailed(docHash)
     if err then return nil, err, code, headers, nil end
     if code == 404 then return nil, "not_found", 404, headers, nil end
     if code ~= 200 then
-        return nil, "WebDAV 读取进度失败（HTTP " .. tostring(code) .. "）", code, headers, body
+        return nil, _("WebDAV 读取进度失败（HTTP ") .. tostring(code) .. "）", code, headers, body
     end
     local rec, why = kbwebdavsync.decodeRecord(body, docHash)
     if not rec then
@@ -285,19 +286,19 @@ end
 -- opts（仅测试）: on_before_put(attempt, ctx), on_after_put(attempt, ctx), max_retries
 function kbwebdavsync.pushProgress(local_rec, opts)
     opts = opts or {}
-    if type(local_rec) ~= "table" then return nil, "缺少本地进度", "bad_record" end
+    if type(local_rec) ~= "table" then return nil, _("缺少本地进度"), "bad_record" end
     local docHash = tostring(local_rec.document or ""):lower()
     local rel = kbwebdavsync.progressRelPath(docHash)
-    if not rel then return nil, "文档哈希无效", "bad_doc_hash" end
+    if not rel then return nil, _("文档哈希无效"), "bad_doc_hash" end
     local json, clean_local, enc_err = kbwebdavsync.encodeRecord(
         docHash, local_rec.progress, local_rec.percentage, local_rec.updated_at,
         { device = local_rec.device or "KOReader", device_id = local_rec.device_id })
-    if not json then return nil, enc_err or "进度编码失败", "encode" end
+    if not json then return nil, enc_err or _("进度编码失败"), "encode" end
     local max_retries = opts.max_retries or MAX_RETRIES
     max_retries = math.max(0, math.min(2, math.floor(tonumber(max_retries) or MAX_RETRIES)))
 
     local ok_dirs, derr, dcode = ensure_sync_dirs()
-    if not ok_dirs then return nil, derr or "WebDAV 进度目录创建失败", dcode end
+    if not ok_dirs then return nil, derr or _("WebDAV 进度目录创建失败"), dcode end
 
     local put_attempts = 0
     while true do
@@ -405,19 +406,19 @@ function kbwebdavsync.pushProgress(local_rec, opts)
                 end
             end
             if put_attempts >= 1 + max_retries then
-                local why = rb_err == "not_found" and "文件丢失"
-                    or (rb_err == "invalid" and "文件内容无效")
+                local why = rb_err == "not_found" and _("文件丢失")
+                    or (rb_err == "invalid" and _("文件内容无效"))
                     or (rb_err and tostring(rb_err))
-                    or "内容不一致"
+                    or _("内容不一致")
                 return nil, T(_("WebDAV 进度回读校验失败：重试 %1 次后仍不一致（%2）"), tostring(max_retries), why), "readback"
             end
         else
             if code == 404 then
-                return nil, "WebDAV 进度目录不存在（HTTP 404）", 404
+                return nil, _("WebDAV 进度目录不存在（HTTP 404）"), 404
             elseif code == 409 then
-                return nil, "WebDAV 进度目录创建失败（HTTP 409）", 409
+                return nil, _("WebDAV 进度目录创建失败（HTTP 409）"), 409
             end
-            return nil, perr or ("WebDAV 写入进度失败（HTTP " .. tostring(code) .. "）"), code
+            return nil, perr or (_("WebDAV 写入进度失败（HTTP ") .. tostring(code) .. "）"), code
         end
     end
 end
@@ -426,7 +427,7 @@ end
 function kbwebdavsync.pullProgress(local_rec, opts)
     opts = opts or {}
     local docHash = tostring((local_rec and local_rec.document) or opts.document or ""):lower()
-    if not kbwebdavsync.progressRelPath(docHash) then return nil, "文档哈希无效", "bad_doc_hash" end
+    if not kbwebdavsync.progressRelPath(docHash) then return nil, _("文档哈希无效"), "bad_doc_hash" end
     local remote, err, code = kbwebdavsync.readProgressDetailed(docHash)
     if err == "not_found" then
         return { status = "no_remote", record = local_rec }
@@ -1058,7 +1059,7 @@ end
 function kbwebdavsync.pushCurrent(plugin, opts)
     opts = opts or {}
     local snap = kbwebdavsync.captureAndQueue(plugin, opts)
-    if not snap then return nil, "无当前阅读进度" end
+    if not snap then return nil, _("无当前阅读进度") end
     local result, err = kbwebdavsync.pushProgress(snap, opts)
     if result then
         drop_queued_upto(snap.document, snap.updated_at)

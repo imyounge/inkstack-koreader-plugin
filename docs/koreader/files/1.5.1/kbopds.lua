@@ -4,6 +4,7 @@ Kavita 的 OPDS 字段是动态 XML（部分元素单值/数组不定），这�
 --]]--
 
 local logger = require("logger")
+local _ = require("kbi18n")._
 local socketutil = require("socketutil")
 local util = require("util")
 
@@ -42,7 +43,7 @@ end
 -- 同步 GET，成功返回 body 字符串，失败返回 nil, err_text
 function kbopds.fetch(url_str)
     if not url_str or url_str == "" then
-        return nil, "地址为空"
+        return nil, _("地址为空")
     end
     local chunks = {}
     local total = 0
@@ -71,7 +72,7 @@ function kbopds.fetch(url_str)
     end
     if too_large then
         logger.warn("KavitaBooks: feed response too large", total)
-        return nil, "服务器响应过大"
+        return nil, _("服务器响应过大")
     end
     if code == 200 then
         return table.concat(chunks)
@@ -79,7 +80,7 @@ function kbopds.fetch(url_str)
     local msg = KBClient.describe_error(code, block_timeout, total_timeout)
         or (code and ("HTTP " .. tostring(code)))
         or status
-        or "网络不可用"
+        or _("网络不可用")
     if status and code and type(code) == "number" then
         msg = msg .. " " .. tostring(status)
     end
@@ -94,7 +95,7 @@ function kbopds.fetchFeed(url_str)
     local ok, feed = pcall(function() return KBParser:parse(body) end)
     if not ok or type(feed) ~= "table" then
         logger.warn("KavitaBooks: feed parse error", feed)
-        return nil, "解析服务器响应失败"
+        return nil, _("解析服务器响应失败")
     end
     return feed
 end

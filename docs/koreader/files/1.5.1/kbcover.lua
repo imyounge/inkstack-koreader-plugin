@@ -4,6 +4,7 @@
 --]]--
 
 local DataStorage = require("datastorage")
+local _ = require("kbi18n")._
 local lfs = require("libs/libkoreader-lfs")
 local ltn12 = require("ltn12")
 local socketurl = require("socket.url")
@@ -125,7 +126,7 @@ function kbcover.download(url)
     util.makePath(kbcover.cacheDir())
     local tmp = base .. ".tmp"
     local f, ferr = io.open(tmp, "wb")
-    if not f then return nil, "无法写入封面缓存目录：" .. tostring(ferr) end
+    if not f then return nil, _("无法写入封面缓存目录：") .. tostring(ferr) end
     local write_err
     local written = 0
     local too_large = false
@@ -183,7 +184,7 @@ function kbcover.download(url)
     if too_large then
         util.removeFile(tmp)
         logger.dbg("KavitaBooks: cover too large", written)
-        return nil, "封面响应过大（超过 20 MB）"
+        return nil, _("封面响应过大（超过 20 MB）")
     end
     if ok and code == 200 then
         local ext = image_kind(tmp)

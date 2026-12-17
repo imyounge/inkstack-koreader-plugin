@@ -18,7 +18,8 @@ local socketutil = require("socketutil")
 local url = require("socket.url")
 local util = require("util")
 local sha2 = require("ffi/sha2")
-local _ = require("gettext")
+local i18n = require("kbi18n")
+local _ = i18n._
 
 local KBClient = require("kbclient")
 local KBCookieJar = require("kbcookie")
@@ -159,7 +160,7 @@ end
 
 local function fetch_text(target_url)
     if not is_allowed_url(target_url) then
-        return nil, "更新地址必须使用 HTTPS"
+        return nil, _("更新地址必须使用 HTTPS")
     end
     local chunks = {}
     local total = 0

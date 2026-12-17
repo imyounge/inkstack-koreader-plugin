@@ -7,6 +7,7 @@
 --]]--
 
 local logger = require("logger")
+local _ = require("kbi18n")._
 local socketutil = require("socketutil")
 local url = require("socket.url")
 local mime = require("mime")
@@ -114,15 +115,15 @@ end
 
 local function error_for_code(code, headers_text, status, block_timeout, total_timeout)
     if code == 401 then
-        return "OPDS 认证失败：请检查用户名和密码（HTTP 401）"
+        return _("OPDS 认证失败：请检查用户名和密码（HTTP 401）")
     elseif code == 403 then
-        return "OPDS 无权限访问：请检查账号权限或服务端是否已开启 OPDS（HTTP 403）"
+        return _("OPDS 无权限访问：请检查账号权限或服务端是否已开启 OPDS（HTTP 403）")
     end
     local msg = KBClient.describe_error(code, block_timeout, total_timeout)
         or (type(code) == "number" and ("HTTP " .. tostring(code)))
         or headers_text
         or status
-        or "网络不可用"
+        or _("网络不可用")
     if status and code and type(code) == "number" then
         msg = msg .. " " .. tostring(status)
     end
@@ -132,7 +133,7 @@ end
 -- 底层 GET：返回 body, response_headers, code；失败返回 nil, err, code
 function kbgopds.httpGet(url_str, opts)
     opts = opts or {}
-    if not url_str or url_str == "" then return nil, "地址为空" end
+    if not url_str or url_str == "" then return nil, _("地址为空") end
     local max_bytes = opts.max_bytes or MAX_FEED_BYTES
     local chunks = {}
     local total = 0
@@ -167,7 +168,7 @@ function kbgopds.httpGet(url_str, opts)
     end
     if too_large then
         logger.warn("KavitaBooks: generic OPDS response too large", total)
-        return nil, "服务器响应过大"
+        return nil, _("服务器响应过大")
     end
     if code == 200 then
         return table.concat(chunks), resp_headers or {}, 200
@@ -267,7 +268,7 @@ local function extractAuthors(entry)
             if not dup then names[#names + 1] = name end
         end
     end
-    if #names == 0 then return UNKNOWN_AUTHOR, false end
+    if #names == 0 then return _(UNKNOWN_AUTHOR), false end
     return table.concat(names, " / "), true
 end
 
@@ -333,7 +334,7 @@ local function normalizeFeed(doc, request_url)
     for _, entry in ipairs(kbxml.children(doc, "entry")) do
         local id = kbxml.text(kbxml.child(entry, "id") or {}) or ""
         local title = kbxml.text(kbxml.child(entry, "title") or {})
-        if title == "" then title = "未命名" end
+        if title == "" then title = _("未命名") end
         local summary_node = kbxml.child(entry, "summary") or kbxml.child(entry, "content")
         local summary = summary_node and kbxml.text(summary_node) or ""
         local subsection_href
@@ -365,7 +366,7 @@ local function normalizeFeed(doc, request_url)
                 local ext, rank = classifyFormat(link.type, link.title)
                 local label = link.title:gsub("^%s+", ""):gsub("%s+$", "")
                 if label == "" then
-                    if ext then label = ext:upper() else label = "未知格式" end
+                    if ext then label = ext:upper() else label = _("未知格式") end
                 end
                 formats[#formats + 1] = {
                     href = link.href,
@@ -432,19 +433,19 @@ end
 
 function kbgopds.fetchFeed(url_str)
     if not url_str or url_str == "" then
-        return nil, "未配置 OPDS 根 URL"
+        return nil, _("未配置 OPDS 根 URL")
     end
     local body, headers_or_err, code = kbgopds.httpGet(url_str)
     if not body then return nil, headers_or_err end
     if not kbgopds.isAtomContentType(headers_or_err) then
         local ct = contentTypeOf(headers_or_err)
         logger.warn("KavitaBooks: generic OPDS bad content-type", ct)
-        return nil, "响应不是有效的 OPDS feed（Content-Type 不是 application/atom+xml）"
+        return nil, _("响应不是有效的 OPDS feed（Content-Type 不是 application/atom+xml）")
     end
     local ok, doc = pcall(kbxml.parse, body)
     if not ok or type(doc) ~= "table" or doc.name ~= "feed" then
         logger.warn("KavitaBooks: generic OPDS parse error", ok and type(doc) or doc)
-        return nil, "解析 OPDS feed 失败"
+        return nil, _("解析 OPDS feed 失败")
     end
     return normalizeFeed(doc, url_str)
 end
@@ -501,9 +502,9 @@ function kbgopds.recentFallbackUrl()
 end
 
 function kbgopds.displayNameForEntry(entry)
-    if type(entry) ~= "table" then return "未命名" end
+    if type(entry) ~= "table" then return _("未命名") end
     if entry.text and entry.text ~= "" then return entry.text end
-    return entry.title or "未命名"
+    return entry.title or _("未命名")
 end
 
 kbgopds.UNKNOWN_AUTHOR = UNKNOWN_AUTHOR

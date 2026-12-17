@@ -3,6 +3,7 @@ Kavita Books 设置存储（settings/kavitabooks.lua）
 --]]--
 
 local DataStorage = require("datastorage")
+local _ = require("kbi18n")._
 local LuaSettings = require("luasettings")
 local logger = require("logger")
 
@@ -98,7 +99,7 @@ end
 
 function kbsettings.getBookSourceLabel()
     local t = kbsettings.getBookSourceType()
-    if t == "opds" then return "通用 OPDS" end
+    if t == "opds" then return _("通用 OPDS") end
     if t == "webdav" then return "WebDAV" end
     return "Kavita"
 end
@@ -116,9 +117,9 @@ end
 
 function kbsettings.getProgressSourceLabel()
     local t = kbsettings.getProgressSourceType()
-    if t == "kosync" then return "标准 kosync" end
-    if t == "off" then return "关闭（仅本地）" end
-    return "跟随书源"
+    if t == "kosync" then return _("标准 kosync") end
+    if t == "off" then return _("关闭（仅本地）") end
+    return _("跟随书源")
 end
 
 -- 通用 OPDS 书源（阶段 1 只保存配置与校验）
@@ -221,19 +222,19 @@ end
 -- URL 校验（允许省略协议并自动补 https；有协议时必须是 http/https）
 function kbsettings.validateUrl(url, label)
     local raw = trim(url)
-    label = label or "地址"
-    if raw == "" then return "请填写" .. label end
+    label = label or _("地址")
+    if raw == "" then return _("请填写") .. label end
     if #raw > 2048 or raw:find("[%s\"'<>]") then
-        return label .. "格式不正确"
+        return label .. _("格式不正确")
     end
     local scheme = raw:match("^(%a[%w+.-]*)://")
     if scheme and scheme:lower() ~= "http" and scheme:lower() ~= "https" then
-        return label .. "仅支持 http:// 或 https://"
+        return label .. _("仅支持 http:// 或 https://")
     end
     local norm = kbsettings.normalizeUrl(raw)
     local norm_scheme = norm:match("^(%a+)://")
     if norm_scheme ~= "http" and norm_scheme ~= "https" then
-        return label .. "仅支持 http:// 或 https://"
+        return label .. _("仅支持 http:// 或 https://")
     end
     return nil
 end
@@ -242,41 +243,41 @@ function kbsettings.validateBookSourceFields(kind, fields)
     fields = fields or {}
     kind = kbsettings.normalizeBookSourceType(kind or kbsettings.getBookSourceType())
     if kind == "kavita" then
-        local e = kbsettings.validateUrl(fields.server or "", "服务器地址")
+        local e = kbsettings.validateUrl(fields.server or "", _("服务器地址"))
         if e then return e end
         local key = trim(fields.api_key or "")
-        if key == "" then return "请填写 API Key" end
-        if #key > 512 or key:find("%s") then return "API Key 格式不正确（不能包含空格）" end
+        if key == "" then return _("请填写 API Key") end
+        if #key > 512 or key:find("%s") then return _("API Key 格式不正确（不能包含空格）") end
         return nil
     elseif kind == "opds" then
-        local e = kbsettings.validateUrl(fields.url or "", "OPDS 根 URL")
+        local e = kbsettings.validateUrl(fields.url or "", _("OPDS 根 URL"))
         if e then return e end
         local u = trim(fields.username or "")
         local p = type(fields.password) == "string" and fields.password or ""
-        if u == "" and p ~= "" then return "填写 OPDS 密码时请同时填写用户名（无账号时两者留空）" end
-        if u ~= "" and p == "" then return "请同时填写 OPDS 密码（无账号时两者留空）" end
+        if u == "" and p ~= "" then return _("填写 OPDS 密码时请同时填写用户名（无账号时两者留空）") end
+        if u ~= "" and p == "" then return _("请同时填写 OPDS 密码（无账号时两者留空）") end
         return nil
     elseif kind == "webdav" then
-        local e = kbsettings.validateUrl(fields.url or "", "WebDAV 根 URL")
+        local e = kbsettings.validateUrl(fields.url or "", _("WebDAV 根 URL"))
         if e then return e end
         local u = trim(fields.username or "")
         local p = type(fields.password) == "string" and fields.password or ""
         -- 匿名 WebDAV 允许两者都留空；填写其中一个时必须成对填写
-        if u == "" and p ~= "" then return "填写 WebDAV 密码时请同时填写用户名（无账号时两者留空）" end
-        if u ~= "" and p == "" then return "请同时填写 WebDAV 密码（无账号时两者留空）" end
+        if u == "" and p ~= "" then return _("填写 WebDAV 密码时请同时填写用户名（无账号时两者留空）") end
+        if u ~= "" and p == "" then return _("请同时填写 WebDAV 密码（无账号时两者留空）") end
         return nil
     end
-    return "未知书源类型"
+    return _("未知书源类型")
 end
 
 function kbsettings.validateProgressFields(kind, fields)
     fields = fields or {}
     kind = kbsettings.normalizeProgressSourceType(kind or kbsettings.getProgressSourceType())
     if kind ~= "kosync" then return nil end
-    local e = kbsettings.validateUrl(fields.url or "", "kosync 地址")
+    local e = kbsettings.validateUrl(fields.url or "", _("kosync 地址"))
     if e then return e end
-    if trim(fields.username or "") == "" then return "请填写 kosync 用户名" end
-    if (type(fields.password) == "string" and fields.password or "") == "" then return "请填写 kosync 密码" end
+    if trim(fields.username or "") == "" then return _("请填写 kosync 用户名") end
+    if (type(fields.password) == "string" and fields.password or "") == "" then return _("请填写 kosync 密码") end
     return nil
 end
 
@@ -442,7 +443,7 @@ function kbsettings.getOpdsBase()
 end
 
 -- 书架显示名称（空或超长时回退默认；仅用于界面显示）
-local DEFAULT_SHELF_NAME = "我的书架"
+local DEFAULT_SHELF_NAME = _("我的书架")
 function kbsettings.getDefaultShelfName()
     return DEFAULT_SHELF_NAME
 end

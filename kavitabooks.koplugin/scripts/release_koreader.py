@@ -80,6 +80,11 @@ def collect_plugin_files() -> list[tuple[str, Path]]:
         for p in sorted(icons_dir.iterdir(), key=lambda x: x.name):
             if p.is_file() and p.suffix == ".svg" and not p.name.startswith("."):
                 entries.append((f"icons/{p.name}", p))
+    locale_dir = PLUGIN_DIR / "locale"
+    if locale_dir.is_dir():
+        for p in sorted(locale_dir.iterdir(), key=lambda x: x.name):
+            if p.is_file() and p.suffix == ".lua" and not p.name.startswith("."):
+                entries.append((f"locale/{p.name}", p))
     if not entries or not any(rel == "main.lua" for rel, _ in entries):
         raise SystemExit("未找到插件源文件（main.lua）")
     if not any(rel == "kbupdate.lua" for rel, _ in entries):

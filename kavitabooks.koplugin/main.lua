@@ -18,8 +18,9 @@ local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
 local socket = require("socket")
 local util = require("util")
-local _ = require("gettext")
-local T = require("ffi/util").template
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 
 local kbapi = require("kbapi")
 local kbcover = require("kbcover")
@@ -32,7 +33,7 @@ local kbupdate = require("kbupdate")
 local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
 
-local PLUGIN_VERSION = "1.5.0"
+local PLUGIN_VERSION = "1.5.1"
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -787,7 +788,7 @@ function KavitaBooks:showKosyncHelp(on_back)
         local base = kbsettings.getKosyncUrl()
         if base == "" then base = "http://your-kosync-server/api/koreader" end
         local user = kbsettings.getKosyncUsername()
-        if user == "" then user = "<用户名>" end
+        if user == "" then user = _("<用户名>") end
         text = T(_([[
 当前进度源：标准 kosync（与 KOReader 自带 Progress sync 插件同协议）。插件不内置同步客户端，请在 KOReader 自带 Progress sync 中填写相同配置：
 
@@ -1197,7 +1198,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
-                text = T(_("下载目录：%1"), shorten_middle(stats.dir, 44)),
+                text = T(_("下载目录：%1…"), shorten_middle(stats.dir, 44)),
                 callback = function()
                     close_hub()
                     self:showDownloadDirDialog(function() self:showSettingsDialog(on_saved) end)
@@ -1272,7 +1273,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
-                text = _("阅读进度同步（kosync）说明"),
+                text = _("阅读进度同步（kosync）说明…"),
                 callback = function()
                     close_hub()
                     self:showKosyncHelp(function() self:showSettingsDialog(on_saved) end)
@@ -1281,7 +1282,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
-                text = _("安全说明 / 关于"),
+                text = _("安全说明 / 关于…"),
                 callback = function()
                     close_hub()
                     self:showAboutDialog(function() self:showSettingsDialog(on_saved) end)

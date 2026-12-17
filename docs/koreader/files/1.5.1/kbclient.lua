@@ -1,4 +1,5 @@
 local http = require("socket.http")
+local _ = require("kbi18n")._
 local socket = require("socket")
 local socketutil = require("socketutil")
 local url = require("socket.url")
@@ -193,19 +194,19 @@ function KBClient.describe_error(code, block_timeout, total_timeout)
     if type(code) ~= "string" then return nil end
     local msg
     if code == "timeout" then
-        msg = block_timeout and ("连接超时：" .. tostring(block_timeout) .. " 秒内无响应")
-            or "连接超时：无响应"
+        msg = block_timeout and (_("连接超时：") .. tostring(block_timeout) .. _(" 秒内无响应"))
+            or _("连接超时：无响应")
     elseif code == "wantread" then
-        msg = block_timeout and ("安全连接超时：" .. tostring(block_timeout) .. " 秒内未收到数据")
-            or "安全连接超时：未收到数据"
+        msg = block_timeout and (_("安全连接超时：") .. tostring(block_timeout) .. _(" 秒内未收到数据"))
+            or _("安全连接超时：未收到数据")
     elseif code == "wantwrite" then
-        msg = block_timeout and ("安全连接超时：" .. tostring(block_timeout) .. " 秒内无法发送数据")
-            or "安全连接超时：无法发送数据"
+        msg = block_timeout and (_("安全连接超时：") .. tostring(block_timeout) .. _(" 秒内无法发送数据"))
+            or _("安全连接超时：无法发送数据")
     elseif code == "sink timeout" then
-        msg = total_timeout and ("传输中止：耗时超过 " .. tostring(total_timeout) .. " 秒")
-            or "传输中止：耗时过长"
+        msg = total_timeout and (_("传输中止：耗时超过 ") .. tostring(total_timeout) .. _(" 秒"))
+            or _("传输中止：耗时过长")
     elseif code == "closed" then
-        msg = "服务器已断开连接"
+        msg = _("服务器已断开连接")
     end
     if msg then return msg .. " (" .. code .. ")" end
     return nil

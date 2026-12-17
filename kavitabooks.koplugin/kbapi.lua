@@ -9,6 +9,7 @@ Kavita REST API 可选增强层（自动探测，失败静默回退 OPDS）
 --]]--
 
 local JSON = require("json")
+local _ = require("kbi18n")._
 local ltn12 = require("ltn12")
 local logger = require("logger")
 local socketutil = require("socketutil")
@@ -42,7 +43,7 @@ local function request(method, path, body)
     local server = kbsettings.getServer()
     local key = kbsettings.getApiKey()
     if not key or key == "" then
-        return nil, "未配置 API Key"
+        return nil, _("未配置 API Key")
     end
     local headers = {
         ["Accept"] = "application/json",
@@ -82,7 +83,7 @@ local function request(method, path, body)
     end
     if too_large then
         logger.warn("KavitaBooks: api response too large", path, total)
-        return nil, "服务器响应过大"
+        return nil, _("服务器响应过大")
     end
     if code ~= 200 then
         local msg = KBClient.describe_error(code, block_timeout, total_timeout)
@@ -98,7 +99,7 @@ local function request(method, path, body)
     local dok, data = pcall(JSON.decode, text)
     if not dok or type(data) ~= "table" then
         logger.warn("KavitaBooks: api json decode failed", path)
-        return nil, "JSON 解析失败", resp_headers
+        return nil, _("JSON 解析失败"), resp_headers
     end
     return data, nil, resp_headers
 end

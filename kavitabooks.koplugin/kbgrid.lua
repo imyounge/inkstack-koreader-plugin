@@ -31,8 +31,9 @@ local VerticalSpan = require("ui/widget/verticalspan")
 local Widget = require("ui/widget/widget")
 local logger = require("logger")
 local util = require("util")
-local _ = require("gettext")
-local T = require("ffi/util").template
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 
 local kbcover = require("kbcover")
 

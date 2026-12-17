@@ -3,6 +3,7 @@
 --]]--
 
 local ltn12 = require("ltn12")
+local _ = require("kbi18n")._
 local socket = require("socket")
 local socketutil = require("socketutil")
 local util = require("util")
@@ -86,14 +87,14 @@ end
 -- 返回 true 或 nil, err（失败/取消都会清理 .part 临时文件）
 function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
     if not remote_url or remote_url == "" then
-        return nil, "下载地址为空"
+        return nil, _("下载地址为空")
     end
     local dir = dir_path or util.splitFilePathName(dest_path)
     util.makePath(dir)
     local tmp = dest_path .. ".part"
     local f, ferr = io.open(tmp, "wb")
     if not f then
-        return nil, "无法写入文件：" .. tostring(ferr)
+        return nil, _("无法写入文件：") .. tostring(ferr)
     end
 
     -- 漫画 PDF 常有几百 MB，总超时放宽到 6 小时；单次阻塞 30 秒
@@ -170,7 +171,7 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
         if not valid then
             logger.warn("KavitaBooks: download invalid after transfer", dest_path, why, written)
             util.removeFile(tmp)
-            return nil, "下载文件不完整（" .. tostring(why or "invalid") .. "）"
+            return nil, _("下载文件不完整（") .. tostring(why or "invalid") .. "）"
         end
         -- POSIX 上 os.rename 直接原子覆盖旧文件（重下失败时旧的有效文件仍保留）；
         -- 若平台不支持覆盖已存在文件，再删除旧文件后重试一次。
@@ -185,13 +186,13 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
             return true
         end
         util.removeFile(tmp)
-        return nil, "保存文件失败：" .. tostring(rerr)
+        return nil, _("保存文件失败：") .. tostring(rerr)
     end
 
     util.removeFile(tmp)
     if too_large then
         logger.warn("KavitaBooks: download too large", dest_path, written)
-        return nil, "下载文件过大（超过 2 GB）"
+        return nil, _("下载文件过大（超过 2 GB）")
     end
     if cancelled then
         logger.info("KavitaBooks: download cancelled", dest_path)
@@ -356,10 +357,10 @@ end
 -- 返回 dest_path, filename, response_headers；失败返回 nil, err
 function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_progress)
     if not remote_url or remote_url == "" then
-        return nil, "下载地址为空"
+        return nil, _("下载地址为空")
     end
     if not dir_path or dir_path == "" then
-        return nil, "下载目录为空"
+        return nil, _("下载目录为空")
     end
     ext = tostring(ext or ""):lower()
     util.makePath(dir_path)
@@ -367,7 +368,7 @@ function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_
     local tmp = dir_path .. "/.kbdl_" .. tostring(os.time()) .. "_" .. rand .. ".part"
     local f, ferr = io.open(tmp, "wb")
     if not f then
-        return nil, "无法写入文件：" .. tostring(ferr)
+        return nil, _("无法写入文件：") .. tostring(ferr)
     end
     local block_timeout, total_timeout = socketutil:set_timeout(30, 6 * 3600)
     local source_type = kbsettings.getBookSourceType and kbsettings.getBookSourceType() or "kavita"
@@ -439,19 +440,19 @@ function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_
     end
     if write_err then
         util.removeFile(tmp)
-        return nil, "写入文件失败：" .. tostring(write_err)
+        return nil, _("写入文件失败：") .. tostring(write_err)
     end
     if too_large then
         util.removeFile(tmp)
         logger.warn("KavitaBooks: remote download too large", source_type, written)
-        return nil, "下载文件过大（超过 2 GB）"
+        return nil, _("下载文件过大（超过 2 GB）")
     end
     if ok and code == 200 and not cancelled then
         local valid, why = kbdownload.is_valid_file(tmp, ext)
         if not valid then
             logger.warn("KavitaBooks: download invalid after transfer", why, written)
             util.removeFile(tmp)
-            return nil, "下载文件不完整（" .. tostring(why or "invalid") .. "）"
+            return nil, _("下载文件不完整（") .. tostring(why or "invalid") .. "）"
         end
         local header_name = kbdownload.parseContentDisposition(responseHeader(resp_headers, "content-disposition"))
         local fallback = fallback_title
@@ -470,7 +471,7 @@ function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_
             return dest_path, filename, resp_headers
         end
         util.removeFile(tmp)
-        return nil, "保存文件失败：" .. tostring(rerr)
+        return nil, _("保存文件失败：") .. tostring(rerr)
     end
     util.removeFile(tmp)
     if cancelled then
@@ -480,10 +481,10 @@ function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_
     if ok then
         if code == 401 then
             local label = source_type == "webdav" and "WebDAV" or "OPDS"
-            return nil, label .. " 认证失败：请检查用户名和密码（HTTP 401）"
+            return nil, label .. _(" 认证失败：请检查用户名和密码（HTTP 401）")
         elseif code == 403 then
             local label = source_type == "webdav" and "WebDAV" or "OPDS"
-            return nil, label .. " 无权限下载：请检查账号权限（HTTP 403）"
+            return nil, label .. _(" 无权限下载：请检查账号权限（HTTP 403）")
         end
         local err = KBClient.describe_error(code, block_timeout, total_timeout)
             or (type(code) == "number" and ("HTTP " .. tostring(code)))

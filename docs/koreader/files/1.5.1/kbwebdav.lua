@@ -7,6 +7,7 @@ WebDAV 书源适配器（FR-19 / 阶段 3）
 --]]--
 
 local logger = require("logger")
+local _ = require("kbi18n")._
 local socketutil = require("socketutil")
 local url = require("socket.url")
 local ltn12 = require("ltn12")
@@ -237,16 +238,16 @@ end
 
 local function describe_error(code, status, block_timeout, total_timeout)
     if code == 401 then
-        return "WebDAV 认证失败：请检查用户名和密码（HTTP 401）"
+        return _("WebDAV 认证失败：请检查用户名和密码（HTTP 401）")
     elseif code == 403 then
-        return "WebDAV 无权限访问：请检查账号权限（HTTP 403）"
+        return _("WebDAV 无权限访问：请检查账号权限（HTTP 403）")
     elseif code == 404 then
-        return "WebDAV 路径不存在（HTTP 404）"
+        return _("WebDAV 路径不存在（HTTP 404）")
     end
     local msg = KBClient.describe_error(code, block_timeout, total_timeout)
         or (type(code) == "number" and ("HTTP " .. tostring(code)))
         or status
-        or "网络不可用"
+        or _("网络不可用")
     if status and code and type(code) == "number" then
         msg = msg .. " " .. tostring(status)
     end
@@ -257,7 +258,7 @@ end
 -- opts: method, url, headers, body, max_bytes, timeout block/total
 local function perform(opts)
     local target_url = opts.url
-    if not target_url or target_url == "" then return nil, nil, nil, "地址为空" end
+    if not target_url or target_url == "" then return nil, nil, nil, _("地址为空") end
     local max_bytes = opts.max_bytes or DEFAULT_MAX_BYTES
     local chunks = {}
     local total = 0
@@ -304,7 +305,7 @@ local function perform(opts)
     end
     if too_large then
         logger.warn("KavitaBooks: WebDAV response too large", opts.method, total)
-        return nil, nil, code, "服务器响应过大"
+        return nil, nil, code, _("服务器响应过大")
     end
     if code == 200 or code == 201 or code == 204 or code == 207 then
         return table.concat(chunks), resp_headers or {}, code, nil, status
@@ -325,19 +326,19 @@ local PROPFIND_BODY = [[<?xml version="1.0" encoding="utf-8"?>
 -- 解析 multistatus XML；返回 entries or nil, err
 function kbwebdav.parseMultistatus(xml_text, request_url)
     if type(xml_text) ~= "string" or xml_text == "" then
-        return nil, "WebDAV 响应为空"
+        return nil, _("WebDAV 响应为空")
     end
     -- kbxml.parse 对截断/未闭合标签容错较强，这里先确认存在 multistatus 闭合标签，
     -- 避免把截断的 XML 误当成「空目录」。
     if not xml_text:lower():find("</[%w_%-%.%:]*multistatus%s*>") then
-        return nil, "WebDAV 返回了无效的 XML 目录响应"
+        return nil, _("WebDAV 返回了无效的 XML 目录响应")
     end
     local ok, root = pcall(kbxml.parse, xml_text)
     if not ok or type(root) ~= "table" then
-        return nil, "WebDAV 返回了无效的 XML 目录响应"
+        return nil, _("WebDAV 返回了无效的 XML 目录响应")
     end
     if root.name ~= "multistatus" then
-        return nil, "WebDAV 返回的不是 multistatus 响应"
+        return nil, _("WebDAV 返回的不是 multistatus 响应")
     end
     local base = request_url or kbwebdav.getRootUrl()
     local out = {}
@@ -415,7 +416,7 @@ end
 function kbwebdav.propfindPath(relpath, depth)
     relpath = tostring(relpath or ""):gsub("^/+", ""):gsub("/+$", "")
     local target = kbwebdav.urlForPath(relpath, true)
-    if not target then return nil, "WebDAV 根 URL 未配置", nil end
+    if not target then return nil, _("WebDAV 根 URL 未配置"), nil end
     local headers = {
         ["Depth"] = tostring(depth or 1),
         ["Content-Type"] = "application/xml; charset=utf-8",
@@ -434,10 +435,10 @@ function kbwebdav.propfindPath(relpath, depth)
     if code == 404 then return nil, describe_error(404), code end
     local ct = kbwebdav.headerValue(resp_headers, "content-type")
     if type(ct) == "string" and ct:lower():find("text/html", 1, true) then
-        return nil, "WebDAV 返回了网页而不是 XML 目录响应", code
+        return nil, _("WebDAV 返回了网页而不是 XML 目录响应"), code
     end
     if code ~= 207 then
-        return nil, "WebDAV 目录请求失败（HTTP " .. tostring(code) .. "）", code
+        return nil, _("WebDAV 目录请求失败（HTTP ") .. tostring(code) .. "）", code
     end
     local entries, perr = kbwebdav.parseMultistatus(body, target)
     if not entries then return nil, perr, code end
@@ -644,11 +645,11 @@ function kbwebdav.mkcol(relpath)
         return true, nil, code, resp_headers
     end
     if code == 409 then
-        return nil, "WebDAV 进度目录的上级目录不存在（HTTP 409）", code
+        return nil, _("WebDAV 进度目录的上级目录不存在（HTTP 409）"), code
     end
     if err then return nil, err, code end
     if code == 404 then return nil, describe_error(404), code end
-    return nil, "WebDAV 创建目录失败（HTTP " .. tostring(code) .. "）", code
+    return nil, _("WebDAV 创建目录失败（HTTP ") .. tostring(code) .. "）", code
 end
 
 -- 创建两段固定进度目录：kavita-books-sync / progress（存在时 405 视为成功）
