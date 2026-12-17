@@ -80,12 +80,43 @@ end
 local function hasSensitiveKey(request_url, headers)
     if headers then
         for name in pairs(headers) do
-            if name:lower() == "x-api-key" then return true end
+            local lname = name:lower()
+            if lname == "x-api-key" or lname == "authorization" then return true end
         end
     end
     return request_url:find("/api/opds/", 1, true) ~= nil
         or request_url:find("apiKey=", 1, true) ~= nil
         or request_url:find("/api/image/", 1, true) ~= nil
+end
+
+-- 日志脱敏：只回显 scheme://host[:port] + 路径；去掉 query / fragment / userinfo；
+-- Kavita OPDS 路径段 /api/opds/<key>/ 中的 key 掩码为 <API_KEY>。
+-- 任何写日志的远端地址都必须走本函数，避免 API Key 落入本地日志。
+function KBClient.sanitizeUrl(raw)
+    if type(raw) ~= "string" or raw == "" then return "(empty)" end
+    local parsed = url.parse(raw)
+    if not parsed or not parsed.scheme or not parsed.host then
+        local base = raw:gsub("[?#].*$", "")
+        if #base > 80 then base = base:sub(1, 80) .. "…" end
+        return base
+    end
+    local scheme = parsed.scheme:lower()
+    if scheme ~= "http" and scheme ~= "https" then return "(non-http)" end
+    local host = parsed.host:lower()
+    if parsed.port then
+        local default = scheme == "https" and 443 or 80
+        if tonumber(parsed.port) ~= default then
+            host = host .. ":" .. tostring(parsed.port)
+        end
+    end
+    local path = parsed.path or ""
+    -- 掩码 Kavita OPDS 路径段中的 API Key
+    path = path:gsub("^(/api/opds/)[^/]+", "%1<API_KEY>")
+    -- 兜底：路径片段里若残留 apiKey= 形式，整段掩码
+    path = path:gsub("([?&]apiKey=)[^&]*", "%1<API_KEY>")
+    local out = scheme .. "://" .. host .. path
+    if #out > 120 then out = out:sub(1, 120) .. "…" end
+    return out
 end
 
 function KBClient:new(options)
@@ -104,8 +135,9 @@ function KBClient:request(request)
         local headers = {}
         for name, value in pairs(original_headers) do
             local lname = name:lower()
-            -- Cookie 由 cookie jar 按目标域重新生成；API Key 只发给同源请求，避免跨域重定向泄漏
-            if lname ~= "cookie" and (same_origin or lname ~= "x-api-key") then
+            -- Cookie 由 cookie jar 按目标域重新生成；API Key / Authorization 只发给同源请求，避免跨域重定向泄漏
+            if lname ~= "cookie"
+                and (same_origin or (lname ~= "x-api-key" and lname ~= "authorization")) then
                 headers[name] = value
             end
         end
@@ -149,6 +181,34 @@ function KBClient:request(request)
     end
 
     return nil, nil, "Too many redirects"
+end
+
+-- 兼容旧版 KOReader（如 Kindle v2026.07.1）：socketutil 没有 describe_error()。
+-- 新版 KOReader 直接转调；旧版按同样的语义把 LuaSocket/LuaSec 错误码翻译成中文提示，
+-- 未识别的错误码返回 nil（调用方会回退到 HTTP 状态码文案）。
+function KBClient.describe_error(code, block_timeout, total_timeout)
+    if type(socketutil.describe_error) == "function" then
+        return socketutil.describe_error(code, block_timeout, total_timeout)
+    end
+    if type(code) ~= "string" then return nil end
+    local msg
+    if code == "timeout" then
+        msg = block_timeout and ("连接超时：" .. tostring(block_timeout) .. " 秒内无响应")
+            or "连接超时：无响应"
+    elseif code == "wantread" then
+        msg = block_timeout and ("安全连接超时：" .. tostring(block_timeout) .. " 秒内未收到数据")
+            or "安全连接超时：未收到数据"
+    elseif code == "wantwrite" then
+        msg = block_timeout and ("安全连接超时：" .. tostring(block_timeout) .. " 秒内无法发送数据")
+            or "安全连接超时：无法发送数据"
+    elseif code == "sink timeout" then
+        msg = total_timeout and ("传输中止：耗时超过 " .. tostring(total_timeout) .. " 秒")
+            or "传输中止：耗时过长"
+    elseif code == "closed" then
+        msg = "服务器已断开连接"
+    end
+    if msg then return msg .. " (" .. code .. ")" end
+    return nil
 end
 
 return KBClient

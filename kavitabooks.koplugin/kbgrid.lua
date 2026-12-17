@@ -287,6 +287,10 @@ function KbCell:init()
     -- 注意：不在构造时同步加载已缓存的封面图片，否则大库（数百系列）打开时会一次性解码全部封面。
     -- 统一由 KbScrollGrid 的可见区域封面队列按需加载（见 _coverTick），Kindle 上内存占用可控。
     self:updateReadRow()
+    if not self.cover_url or self.cover_url == "" then
+        -- 无封面（通用 OPDS 导航/本机阅读记录等）直接用标题占位，避免只显示省略号
+        self:setCoverFailed()
+    end
     self:refreshOverlays()
 end
 
@@ -471,6 +475,7 @@ end
 function KbCell:updateReadRow()
     if not self.read_row then return end
     local ratio = self.entry and self.entry._read_ratio
+    if self.entry and (self.entry.webdav or self.entry.hide_read_progress) then ratio = nil end
     if ratio and ratio <= 0.004 then ratio = nil end
     if ratio == self._read_row_ratio then return end
     self._read_row_ratio = ratio
@@ -489,6 +494,7 @@ end
 
 function KbCell:updateReadInfo()
     local ratio = self.entry and self.entry._read_ratio
+    if self.entry and (self.entry.webdav or self.entry.hide_read_progress) then ratio = nil end
     if ratio and ratio > 0.004 then
         if not self.read_info or self.read_info.ratio ~= ratio then
             self.read_info = { ratio = ratio, text = read_progress_label(ratio) or "" }
@@ -512,8 +518,10 @@ function KbCell:refreshOverlays()
         items[#items + 1] = { widget = self:buildProgressWidget(self.read_info), ax = "center", ay = "bottom", dy = 3 }
     end
     local count = self.entry.local_count or 0
-    if self.entry.kind == "series" or self.entry.kind == "book" then
+    if (self.entry.kind == "series" or self.entry.kind == "book")
+        and not self.entry.hide_badge and not self.entry.generic_opds and not self.entry.webdav then
         -- 所有书都显示云端状态：未下载=云端图标；已下载=云端+勾（多卷显示已下载本数）
+        -- 通用 OPDS 不展示 Kavita 风格的云端/进度装饰（D-28）
         items[#items + 1] = { widget = self:buildBadge(count), ax = "right", ay = "top", dx = px(4), dy = px(4) }
     end
     local menu = self.menu
@@ -583,7 +591,17 @@ function KbFilterChip:init()
     local fs = self.font_size or 15
     local gap = math.max(2, px(fs * 0.32))
     local row = HorizontalGroup:new{ align = "center" }
-    if self.icon then
+    if self.file then
+        local icon_d = px(math.max(13, fs))
+        table.insert(row, ImageWidget:new{
+            file = self.file,
+            width = icon_d,
+            height = icon_d,
+            scale_factor = 0,
+            is_icon = true,
+            file_do_cache = true,
+        })
+    elseif self.icon then
         local icon_d = px(math.max(13, fs))
         table.insert(row, IconWidget:new{
             icon = self.icon,
@@ -715,6 +733,17 @@ local function build_kavita_toolbar(width, opts)
     end
     local function build_row(compact, filter_text)
         local left, right = {}, {}
+        if opts.cloud_cb and opts.cloud_text then
+            local cloud_chip = KbFilterChip:new{
+                text = opts.cloud_text,
+                font_size = fs,
+                arrow = false,
+                file = CLOUD_ICON,
+                callback = opts.cloud_cb,
+                min_height = min_h,
+            }
+            left[#left + 1] = cloud_chip
+        end
         if filter_text and filter_text ~= "" and opts.filter_cb then
             left[#left + 1] = make_chip(filter_text, true, opts.filter_cb, "appbar.filebrowser")
         end
@@ -890,6 +919,15 @@ function KbScrollGrid:init()
         self.items = self.items or {}
         self.loaded_pages = self.loaded_pages or { [1] = true }
         self.api_perpage = self.api_perpage or 20
+    elseif self.fetch_more then
+        -- 通用 OPDS：由外部按 rel=next 链式取下一页；条目按 key 去重
+        self.items = self.items or {}
+        self.has_more = self.has_more and true or false
+        self._seen_entries = {}
+        for _, item in ipairs(self.items) do
+            local k = item.key or item.id or item.download_url or item.href or item.text
+            if k then self._seen_entries[k] = true end
+        end
     else
         self.items = self.items or self.item_table or {}
         self.count = #self.items
@@ -965,7 +1003,7 @@ function KbScrollGrid:init()
         show_parent = self.show_parent or self,
     }
     self.tb_h = self.title_bar:getHeight()
-    self.has_toolbar = (self.filter_text or self.sort_text or self.view_cb or self.is_selectable_cb) and true or false
+    self.has_toolbar = (self.filter_text or self.sort_text or self.view_cb or self.is_selectable_cb or self.cloud_cb) and true or false
     if self.has_toolbar then
         self.toolbar_widget, self.toolbar_row_h = self:_buildToolbar()
         self.toolbar_h = self.toolbar_widget:getSize().h or 0
@@ -1024,6 +1062,10 @@ function KbScrollGrid:init()
 end
 
 function KbScrollGrid:itemCount()
+    if self.fetch_more then
+        if self.count then return self.count end
+        return #self.items + (self.has_more and 1 or 0)
+    end
     if self.count then return self.count end
     return #self.items
 end
@@ -1068,6 +1110,8 @@ function KbScrollGrid:_buildToolbar()
     end
     local tb, row_h = build_kavita_toolbar(self.inner_w, {
         fs = self.fs_toolbar or 15,
+        cloud_text = self.cloud_text,
+        cloud_cb = self.cloud_cb and function() self.cloud_cb(self) end or nil,
         filter_text = self.filter_text,
         filter_cb = self.filter_cb and function() self.filter_cb(self) end or nil,
         sort_text = self.sort_text,
@@ -1537,12 +1581,22 @@ end
 
 function KbScrollGrid:_updateStatusLabel(repaint)
     local total = self:itemCount()
-    if not self.fetch_page then
+    if not self.fetch_page and not self.fetch_more then
         total = self:_contentCount(self.items)
     end
     local loaded = self:_contentCount(self.items)
     local text
-    if self.fetch_page and loaded < total then
+    if self.fetch_more and self.has_more then
+        if self._loading_more then
+            text = _("正在加载更多…")
+        elseif self._load_failed then
+            text = self.count and T(_("加载更多失败，继续上滑重试（已加载 %1 / %2）"), loaded, self.count)
+                or T(_("加载更多失败，继续上滑重试（已加载 %1）"), loaded)
+        else
+            text = self.count and T(_("已加载 %1 / %2，继续上滑加载更多"), loaded, self.count)
+                or T(_("已加载 %1，继续上滑加载更多"), loaded)
+        end
+    elseif self.fetch_page and loaded < total then
         if self._loading_more then
             text = _("正在加载更多…")
         elseif self._load_failed then
@@ -1606,8 +1660,12 @@ end
 
 function KbScrollGrid:_maybeLoadMore()
     if self._loading_more or self._closing or not self._ready then return end
-    if not self.fetch_page then return end
-    if #self.items >= self:itemCount() then return end
+    if not self.fetch_page and not self.fetch_more then return end
+    if self.fetch_more then
+        if not self.has_more then return end
+    elseif #self.items >= self:itemCount() then
+        return
+    end
     if self.fail_cooldown and os.time() < self.fail_cooldown then return end
     local sc = self.scroll
     local off = sc._scroll_offset_y or 0
@@ -1615,7 +1673,9 @@ function KbScrollGrid:_maybeLoadMore()
     local view_h = sc.dimen.h or self.body_h_full
     if max - off > view_h * 0.75 then return end
     local sp = 1
-    while self.loaded_pages[sp] do sp = sp + 1 end
+    if self.fetch_page then
+        while self.loaded_pages[sp] do sp = sp + 1 end
+    end
     self._loading_more = true
     self._load_failed = false
     self:_setStatus(_("正在加载更多…"))
@@ -1624,6 +1684,40 @@ function KbScrollGrid:_maybeLoadMore()
     UIManager:nextTick(function()
         if self._closing then
             self._loading_more = false
+            return
+        end
+        if self.fetch_more then
+            local okc, list, has_more, total = pcall(self.fetch_more, self)
+            self._loading_more = false
+            if self._closing then return end
+            if okc and type(list) == "table" then
+                local appended = 0
+                for _, item in ipairs(list) do
+                    local k = item.key or item.id or item.download_url or item.href or item.text
+                    if not k or not self._seen_entries[k] then
+                        if k then self._seen_entries[k] = true end
+                        self.items[#self.items + 1] = item
+                        appended = appended + 1
+                    end
+                end
+                self.has_more = has_more and true or false
+                if total then self.count = total end
+                self._load_failed = false
+                if appended > 0 then
+                    self:_appendItems(#self.items)
+                    self:_reflowScroll(true)
+                end
+                self:_updateStatusLabel(true)
+                logger.info("KavitaBooks: generic OPDS load more", tostring(appended),
+                    "loaded", tostring(#self.items), "has_more", tostring(self.has_more))
+                if appended > 0 then
+                    self:_maybeLoadMore()
+                end
+            else
+                self._load_failed = true
+                self.fail_cooldown = os.time() + 3
+                self:_updateStatusLabel(true)
+            end
             return
         end
         local ok = self:loadServerPage(sp)

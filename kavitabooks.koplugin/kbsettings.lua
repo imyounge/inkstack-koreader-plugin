@@ -14,26 +14,47 @@ local settings
 local function get()
     if not settings then
         settings = LuaSettings:open(DataStorage:getSettingsDir() .. "/kavitabooks.lua")
+        -- 旧配置自动迁移：只有 server + api_key 时 → 书源 Kavita 预设 + 进度源跟随书源（不改动旧字段）
+        local changed = false
+        if settings:readSetting("book_source_type") == nil then
+            settings:saveSetting("book_source_type", "kavita")
+            changed = true
+        end
+        if settings:readSetting("progress_source_type") == nil then
+            settings:saveSetting("progress_source_type", "follow")
+            changed = true
+        end
+        if changed then settings:flush() end
     end
     return settings
 end
+
+-- 读取密码类字段：保留原样，不 trim（仅用于比较/帮助文案，不写日志）
+local function readRaw(key)
+    local v = get():readSetting(key)
+    return type(v) == "string" and v or ""
+end
+
 
 local function trim(s)
     if type(s) ~= "string" then return "" end
     return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
 
-function kbsettings.getServer()
-    local s = trim(get():readSetting("server"))
+function kbsettings.normalizeUrl(url)
+    local s = trim(url)
     if s == "" then return "" end
     s = s:gsub("/+$", "")
-    -- 用户可能只填了主机，不含协议；协议名统一小写
     if not s:match("^[Hh][Tt][Tt][Pp][Ss]?://") then
         s = "https://" .. s
     else
         s = s:gsub("^(%a+)://", function(scheme) return scheme:lower() .. "://" end, 1)
     end
     return s
+end
+
+function kbsettings.getServer()
+    return kbsettings.normalizeUrl(get():readSetting("server"))
 end
 
 function kbsettings.setServer(url)
@@ -48,6 +69,215 @@ end
 function kbsettings.setApiKey(key)
     get():saveSetting("api_key", trim(key))
     get():flush()
+end
+
+-- ================= 多后端连接模型（FR-17）：书源槽 + 进度源槽 =================
+
+function kbsettings.normalizeBookSourceType(v)
+    local s = trim(v):lower()
+    if s == "opds" or s == "webdav" then return s end
+    return "kavita"
+end
+
+function kbsettings.normalizeProgressSourceType(v)
+    local s = trim(v):lower()
+    if s == "kosync" or s == "off" then return s end
+    return "follow"
+end
+
+function kbsettings.getBookSourceType()
+    local saved = get():readSetting("book_source_type")
+    if saved == nil or trim(saved) == "" then return "kavita" end
+    return kbsettings.normalizeBookSourceType(saved)
+end
+
+function kbsettings.setBookSourceType(v)
+    get():saveSetting("book_source_type", kbsettings.normalizeBookSourceType(v))
+    get():flush()
+end
+
+function kbsettings.getBookSourceLabel()
+    local t = kbsettings.getBookSourceType()
+    if t == "opds" then return "通用 OPDS" end
+    if t == "webdav" then return "WebDAV" end
+    return "Kavita"
+end
+
+function kbsettings.getProgressSourceType()
+    local saved = get():readSetting("progress_source_type")
+    if saved == nil or trim(saved) == "" then return "follow" end
+    return kbsettings.normalizeProgressSourceType(saved)
+end
+
+function kbsettings.setProgressSourceType(v)
+    get():saveSetting("progress_source_type", kbsettings.normalizeProgressSourceType(v))
+    get():flush()
+end
+
+function kbsettings.getProgressSourceLabel()
+    local t = kbsettings.getProgressSourceType()
+    if t == "kosync" then return "标准 kosync" end
+    if t == "off" then return "关闭（仅本地）" end
+    return "跟随书源"
+end
+
+-- 通用 OPDS 书源（阶段 1 只保存配置与校验）
+function kbsettings.getOpdsUrl()
+    return kbsettings.normalizeUrl(get():readSetting("opds_url"))
+end
+function kbsettings.setOpdsUrl(url)
+    get():saveSetting("opds_url", trim(url))
+    get():flush()
+end
+function kbsettings.getOpdsUsername()
+    return trim(get():readSetting("opds_username"))
+end
+function kbsettings.setOpdsUsername(v)
+    get():saveSetting("opds_username", trim(v))
+    get():flush()
+end
+function kbsettings.getOpdsPassword()
+    return readRaw("opds_password")
+end
+function kbsettings.setOpdsPassword(v)
+    get():saveSetting("opds_password", type(v) == "string" and v or "")
+    get():flush()
+end
+
+-- WebDAV 书源（阶段 1 只保存配置与校验）
+function kbsettings.getWebdavUrl()
+    return kbsettings.normalizeUrl(get():readSetting("webdav_url"))
+end
+function kbsettings.setWebdavUrl(url)
+    get():saveSetting("webdav_url", trim(url))
+    get():flush()
+end
+function kbsettings.getWebdavUsername()
+    return trim(get():readSetting("webdav_username"))
+end
+function kbsettings.setWebdavUsername(v)
+    get():saveSetting("webdav_username", trim(v))
+    get():flush()
+end
+function kbsettings.getWebdavPassword()
+    return readRaw("webdav_password")
+end
+function kbsettings.setWebdavPassword(v)
+    get():saveSetting("webdav_password", type(v) == "string" and v or "")
+    get():flush()
+end
+
+-- 标准 kosync（KOReader 端不内置客户端，仅存配置并切换说明文案；由自带 Progress sync 使用）
+function kbsettings.getKosyncUrl()
+    return kbsettings.normalizeUrl(get():readSetting("kosync_url"))
+end
+function kbsettings.setKosyncUrl(url)
+    get():saveSetting("kosync_url", trim(url))
+    get():flush()
+end
+function kbsettings.getKosyncUsername()
+    return trim(get():readSetting("kosync_username"))
+end
+function kbsettings.setKosyncUsername(v)
+    get():saveSetting("kosync_username", trim(v))
+    get():flush()
+end
+function kbsettings.getKosyncPassword()
+    return readRaw("kosync_password")
+end
+function kbsettings.setKosyncPassword(v)
+    get():saveSetting("kosync_password", type(v) == "string" and v or "")
+    get():flush()
+end
+
+-- 有效进度同步模式：kavita / kosync / local
+function kbsettings.getProgressSyncMode()
+    local progress_type = kbsettings.getProgressSourceType()
+    if progress_type == "off" then return "local" end
+    local function kosync_complete()
+        return kbsettings.getKosyncUrl() ~= ""
+            and kbsettings.getKosyncUsername() ~= ""
+            and kbsettings.getKosyncPassword() ~= ""
+    end
+    if progress_type == "kosync" then
+        return kosync_complete() and "kosync" or "local"
+    end
+    -- follow
+    local book_type = kbsettings.getBookSourceType()
+    if book_type == "kavita" then
+        if kbsettings.getServer() ~= "" and kbsettings.getApiKey() ~= "" then return "kavita" end
+        return "local"
+    elseif book_type == "opds" then
+        -- 通用 OPDS：未单独配置标准 kosync 时仅本地
+        return kosync_complete() and "kosync" or "local"
+    elseif book_type == "webdav" then
+        -- WebDAV 书源 + 进度源跟随：使用插件内置的 WebDAV 进度文件协议 v1（D-27）
+        if kbsettings.isConfigured() then return "webdav" end
+        return "local"
+    end
+    return "local"
+end
+
+-- URL 校验（允许省略协议并自动补 https；有协议时必须是 http/https）
+function kbsettings.validateUrl(url, label)
+    local raw = trim(url)
+    label = label or "地址"
+    if raw == "" then return "请填写" .. label end
+    if #raw > 2048 or raw:find("[%s\"'<>]") then
+        return label .. "格式不正确"
+    end
+    local scheme = raw:match("^(%a[%w+.-]*)://")
+    if scheme and scheme:lower() ~= "http" and scheme:lower() ~= "https" then
+        return label .. "仅支持 http:// 或 https://"
+    end
+    local norm = kbsettings.normalizeUrl(raw)
+    local norm_scheme = norm:match("^(%a+)://")
+    if norm_scheme ~= "http" and norm_scheme ~= "https" then
+        return label .. "仅支持 http:// 或 https://"
+    end
+    return nil
+end
+
+function kbsettings.validateBookSourceFields(kind, fields)
+    fields = fields or {}
+    kind = kbsettings.normalizeBookSourceType(kind or kbsettings.getBookSourceType())
+    if kind == "kavita" then
+        local e = kbsettings.validateUrl(fields.server or "", "服务器地址")
+        if e then return e end
+        local key = trim(fields.api_key or "")
+        if key == "" then return "请填写 API Key" end
+        if #key > 512 or key:find("%s") then return "API Key 格式不正确（不能包含空格）" end
+        return nil
+    elseif kind == "opds" then
+        local e = kbsettings.validateUrl(fields.url or "", "OPDS 根 URL")
+        if e then return e end
+        local u = trim(fields.username or "")
+        local p = type(fields.password) == "string" and fields.password or ""
+        if u == "" and p ~= "" then return "填写 OPDS 密码时请同时填写用户名（无账号时两者留空）" end
+        if u ~= "" and p == "" then return "请同时填写 OPDS 密码（无账号时两者留空）" end
+        return nil
+    elseif kind == "webdav" then
+        local e = kbsettings.validateUrl(fields.url or "", "WebDAV 根 URL")
+        if e then return e end
+        local u = trim(fields.username or "")
+        local p = type(fields.password) == "string" and fields.password or ""
+        -- 匿名 WebDAV 允许两者都留空；填写其中一个时必须成对填写
+        if u == "" and p ~= "" then return "填写 WebDAV 密码时请同时填写用户名（无账号时两者留空）" end
+        if u ~= "" and p == "" then return "请同时填写 WebDAV 密码（无账号时两者留空）" end
+        return nil
+    end
+    return "未知书源类型"
+end
+
+function kbsettings.validateProgressFields(kind, fields)
+    fields = fields or {}
+    kind = kbsettings.normalizeProgressSourceType(kind or kbsettings.getProgressSourceType())
+    if kind ~= "kosync" then return nil end
+    local e = kbsettings.validateUrl(fields.url or "", "kosync 地址")
+    if e then return e end
+    if trim(fields.username or "") == "" then return "请填写 kosync 用户名" end
+    if (type(fields.password) == "string" and fields.password or "") == "" then return "请填写 kosync 密码" end
+    return nil
 end
 
 -- 下载目录合法性：绝对路径、不能是根目录、不能包含 NUL 或 "." / ".." 路径段
@@ -77,6 +307,12 @@ function kbsettings.setDownloadDir(dir)
 end
 
 function kbsettings.isConfigured()
+    local t = kbsettings.getBookSourceType()
+    if t == "opds" then
+        return kbsettings.getOpdsUrl() ~= ""
+    elseif t == "webdav" then
+        return kbsettings.getWebdavUrl() ~= ""
+    end
     return kbsettings.getServer() ~= "" and kbsettings.getApiKey() ~= ""
 end
 
@@ -198,6 +434,8 @@ end
 
 -- OPDS 根地址（含 api key）
 function kbsettings.getOpdsBase()
+    -- Kavita 专属路径；其他书源在阶段 2/3 单独实现浏览，不复用 Kavita OPDS 地址
+    if kbsettings.getBookSourceType() ~= "kavita" then return nil end
     local key = kbsettings.getApiKey()
     if key == "" then return nil end
     return kbsettings.getServer() .. "/api/opds/" .. key
@@ -248,7 +486,19 @@ local function clean_book_for_disk(b)
     if type(b.pages) == "number" then out.pages = b.pages end
     if type(b.progress) == "number" then out.progress = b.progress end
     if type(b.is_continue) == "boolean" then out.is_continue = b.is_continue end
+    if type(b.collection) == "string" then out.collection = b.collection:sub(1, 512) end
+    if type(b.group_position) == "number" then out.group_position = b.group_position end
     return out
+end
+
+local function clean_session_url(u)
+    if type(u) ~= "string" or u == "" or #u > 2048 then return nil end
+    if u:find("[%s%z]") then return nil end
+    local rest = u:match("^https?://(.+)$")
+    if not rest then return nil end
+    local authority = rest:match("^([^/?#]+)") or ""
+    if authority:find("@", 1, true) then return nil end
+    return u
 end
 
 function kbsettings.setReadingSession(sess)
@@ -277,6 +527,11 @@ function kbsettings.setReadingSession(sess)
         index = tonumber(sess.index) or 1,
         label = type(sess.label) == "string" and sess.label:sub(1, 512) or "",
         books = books,
+        generic_opds = sess.generic_opds and true or nil,
+        feed_url = clean_session_url(sess.feed_url),
+        feed_title = type(sess.feed_title) == "string" and sess.feed_title:sub(1, 512) or nil,
+        webdav = sess.webdav and true or nil,
+        webdav_dir = type(sess.webdav_dir) == "string" and sess.webdav_dir:gsub("%z", ""):sub(1, 1024) or nil,
     }
     get():saveSetting("reading_session", clean)
     get():flush()

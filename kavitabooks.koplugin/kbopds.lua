@@ -76,7 +76,7 @@ function kbopds.fetch(url_str)
     if code == 200 then
         return table.concat(chunks)
     end
-    local msg = socketutil.describe_error(code, block_timeout, total_timeout)
+    local msg = KBClient.describe_error(code, block_timeout, total_timeout)
         or (code and ("HTTP " .. tostring(code)))
         or status
         or "网络不可用"

@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.5.0 — 2026-12-18
+
+- 项目显示名更名为「墨栈 InkStack」（仅显示层；插件目录名、模块名、更新清单地址、WebDAV 同步目录常量与 Kavita 后端预设名保持不变）。
+- 多后端书源：新增通用 OPDS（根 URL + 可选 Basic 认证，不依赖 Kavita 接口）与 WebDAV 书源（目录浏览、隐藏/系统文件过滤、自然序、下载打开）；Kavita 预设保留 OPDS 浏览 + 可选 REST API。
+- 多后端进度：进度源支持跟随书源 / 标准 kosync（KOReader 自带 Progress sync）/ 关闭仅本地；WebDAV 书源跟随时由内置 WebDAV 进度文件协议 v1（`kavita-books-sync/progress/<docHash>.json`）自动同步。
+- 云端导入入口：WebDAV 书源下浏览 `kavita-books-sync/books/` 云端书籍列表，按 docHash 校验本机状态，未下载条目一键下载并打开。
+- 安全加固：下载 / 封面日志中的远端地址统一掩码（去 query 与路径 Key 段）；书籍下载 2 GB、封面 20 MB 响应体积上限，超限中止并清理临时文件；REST 系列 / 资料库 id 拼接前做数值校验；自研 XML 解析增加 64 层嵌套深度上限。
+- 兼容修复：为旧版 KOReader（如 Kindle v2026.07.1）缺少的 `socketutil.describe_error` 提供兼容包装，修复无封面场景封面下载错误路径闪退。
+- 回归：旧配置迁移 28 项、云端导入单测 46 项、WebDAV 列表与进度协议 65 项、审计修复专项 56 项全部通过。
+
 ## v1.4.4 — 2026-12-17
 
 - Security hardening: API-key requests now only follow safe same-origin redirects (or same-host HTTP→HTTPS upgrades), cookies ignore `Domain` and stay host-only, and OPDS/REST responses are capped in size to prevent memory exhaustion.

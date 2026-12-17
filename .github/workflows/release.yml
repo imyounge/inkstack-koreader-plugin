@@ -49,6 +49,6 @@ jobs:
             docs/koreader/kavitabooks-koreader-plugin.zip \
             docs/koreader/latest.json \
             --verify-tag \
-            --title "Kavita Books $GITHUB_REF_NAME" \
+            --title "墨栈 InkStack $GITHUB_REF_NAME" \
             --generate-notes \
             --latest

@@ -15,6 +15,7 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InfoMessage = require("ui/widget/infomessage")
+local MultiInputDialog = require("ui/widget/multiinputdialog")
 local LineWidget = require("ui/widget/linewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local NetworkMgr = require("ui/network/manager")
@@ -33,15 +34,21 @@ local _ = require("gettext")
 local T = require("ffi/util").template
 
 local KbGrid = require("kbgrid")
+local KBClient = require("kbclient")
+local kbcloud = require("kbcloud")
 local kbapi = require("kbapi")
 local kbcover = require("kbcover")
 local kbdownload = require("kbdownload")
+local kbgopds = require("kbgopds")
 local kbopds = require("kbopds")
 local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
+local kbwebdav = require("kbwebdav")
+local kbwebdavsync = require("kbwebdavsync")
 
 local kbpages = {}
+kbpages._webdav_dir_cache = {}
 
 local Screen = Device.screen
 local function px(n) return Screen:scaleBySize(n) end
@@ -78,6 +85,13 @@ local pending_open_seq = 0
 local persist_reading_session
 local restore_reading_session_for_file
 local refresh_session_books
+local refresh_generic_session_books
+local showGenericHome
+local showGenericFeed
+local showWebdavHome
+local showWebdavDir
+local showCloudImport
+local refresh_webdav_session_books
 
 -- 从 series_item 中提取可安全持久化的数字系列 id（绝不保存带 API Key 的 href）
 local function extract_series_id(series_item)
@@ -205,6 +219,35 @@ local function capture_view_snapshot()
                     page = is_menu and w.page or nil,
                     scroll = (not is_menu) and grid_scroll_ratio(w) or 0,
                 }
+            elseif v.kind == "opds_home" then
+                snapshot[#snapshot + 1] = {
+                    kind = "opds_home",
+                    scroll = grid_scroll_ratio(w),
+                }
+            elseif v.kind == "opds_feed" and v.url then
+                snapshot[#snapshot + 1] = {
+                    kind = "opds_feed",
+                    url = v.url,
+                    title = v.title,
+                    scroll = grid_scroll_ratio(w),
+                }
+            elseif v.kind == "webdav_home" then
+                snapshot[#snapshot + 1] = {
+                    kind = "webdav_home",
+                    scroll = grid_scroll_ratio(w),
+                }
+            elseif v.kind == "webdav_dir" and v.relpath then
+                snapshot[#snapshot + 1] = {
+                    kind = "webdav_dir",
+                    relpath = v.relpath,
+                    title = v.title,
+                    scroll = grid_scroll_ratio(w),
+                }
+            elseif v.kind == "cloud_import" then
+                snapshot[#snapshot + 1] = {
+                    kind = "cloud_import",
+                    scroll = grid_scroll_ratio(w),
+                }
             end
         end
     end
@@ -330,6 +373,36 @@ local function restore_view_stack(plugin, snapshot, idx, parent_grid)
             initial_scroll = snap.scroll,
             on_shown = proceed,
         })
+    elseif snap.kind == "opds_home" then
+        kbpages.showGenericHome(plugin, {
+            use_cache = true,
+            initial_scroll = snap.scroll,
+            on_shown = proceed,
+        })
+    elseif snap.kind == "opds_feed" and snap.url then
+        kbpages.showGenericFeed(plugin, snap.url, {
+            title = snap.title,
+            initial_scroll = snap.scroll,
+            on_shown = proceed,
+        })
+    elseif snap.kind == "webdav_home" then
+        showWebdavHome(plugin, {
+            use_cache = true,
+            initial_scroll = snap.scroll,
+            on_shown = proceed,
+        })
+    elseif snap.kind == "webdav_dir" and snap.relpath then
+        showWebdavDir(plugin, snap.relpath, {
+            title = snap.title,
+            use_cache = true,
+            initial_scroll = snap.scroll,
+            on_shown = proceed,
+        })
+    elseif snap.kind == "cloud_import" then
+        showCloudImport(plugin, {
+            initial_scroll = snap.scroll,
+            on_shown = proceed,
+        })
     else
         proceed(parent_grid)
     end
@@ -365,6 +438,11 @@ persist_reading_session = function()
         index = sess.index,
         label = sess.label,
         books = sess.books,
+        generic_opds = sess.generic_opds and true or nil,
+        feed_url = sess.feed_url,
+        feed_title = sess.feed_title,
+        webdav = sess.webdav and true or nil,
+        webdav_dir = sess.webdav_dir,
     })
 end
 
@@ -388,6 +466,11 @@ restore_reading_session_for_file = function(file)
         book = books[idx],
         label = raw.label or "",
         path = file,
+        generic_opds = raw.generic_opds and true or nil,
+        feed_url = type(raw.feed_url) == "string" and raw.feed_url or nil,
+        feed_title = type(raw.feed_title) == "string" and raw.feed_title or nil,
+        webdav = raw.webdav and true or nil,
+        webdav_dir = type(raw.webdav_dir) == "string" and raw.webdav_dir or nil,
         _restored = true,
     }
     reading_session = sess
@@ -397,6 +480,22 @@ end
 
 -- 从磁盘恢复的会话不包含 download_url：需要下载下一话时重新拉一次系列 OPDS
 refresh_session_books = function(sess, cb)
+    if sess and sess.webdav then
+        if not refresh_webdav_session_books then
+            cb(false, _("当前版本无法刷新 WebDAV 目录"))
+            return
+        end
+        refresh_webdav_session_books(sess, cb)
+        return
+    end
+    if sess and sess.generic_opds then
+        if not refresh_generic_session_books then
+            cb(false, _("当前版本无法刷新通用 OPDS 会话"))
+            return
+        end
+        refresh_generic_session_books(sess, cb)
+        return
+    end
     local sid = sess and (sess.series_id or extract_series_id(sess.series_item))
     if not sid then
         cb(false, _("缺少系列信息，无法读取下一话"))
@@ -644,6 +743,11 @@ function kbpages.handleEndOfBook(plugin)
                 index = next_idx,
                 book = book,
                 label = next_title,
+                generic_opds = sess.generic_opds,
+                feed_url = sess.feed_url,
+                feed_title = sess.feed_title,
+                webdav = sess.webdav,
+                webdav_dir = sess.webdav_dir,
             }
             UIManager:nextTick(function()
                 local ok_rui, RUI = pcall(require, "apps/reader/readerui")
@@ -1448,6 +1552,34 @@ end
 -- 首页：最近阅读 + 资料库
 ------------------------------------------------------------------------
 function kbpages.openBookshelf(plugin)
+    local book_type = kbsettings.getBookSourceType()
+    if book_type == "opds" then
+        if not kbsettings.isConfigured() then
+            UIManager:show(InfoMessage:new{
+                text = T(_("请先在设置 → 书源与进度源 中完成「%1」连接配置"), kbsettings.getBookSourceLabel()),
+                timeout = 3,
+            })
+            plugin:showSettingsDialog(function()
+                kbpages.openBookshelf(plugin)
+            end)
+            return
+        end
+        showGenericHome(plugin)
+        return
+    elseif book_type == "webdav" then
+        if not kbsettings.isConfigured() then
+            UIManager:show(InfoMessage:new{
+                text = T(_("请先在设置 → 书源与进度源 中完成「%1」连接配置"), kbsettings.getBookSourceLabel()),
+                timeout = 3,
+            })
+            plugin:showSettingsDialog(function()
+                kbpages.openBookshelf(plugin)
+            end)
+            return
+        end
+        showWebdavHome(plugin)
+        return
+    end
     if not kbsettings.isConfigured() then
         UIManager:show(InfoMessage:new{
             text = _("请先填写 Kavita 服务器地址和 API Key"),
@@ -1891,6 +2023,1711 @@ local function build_home_items(base, sort_mode)
     end
     return items, #on, #recent
 end
+
+------------------------------------------------------------------------
+-- 通用 OPDS 书源（FR-18 / 阶段 2）
+-- 只从配置的 OPDS 根 URL 出发，按 feed 的 link/rel 浏览；不调用任何 Kavita REST/路径
+------------------------------------------------------------------------
+local function gtrim(s)
+    if type(s) ~= "string" then return "" end
+    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function generic_entry_key(e)
+    if type(e) ~= "table" then return nil end
+    return e.key or e.id or e.href or e.download_url or e.text or e.title
+end
+
+local function is_recent_nav_entry(e)
+    if type(e) ~= "table" then return false end
+    local h = tostring(e.href or e.url or ""):lower()
+    local t = tostring(e.text or e.title or ""):lower()
+    if h:find("/recent", 1, true) or h:find("recent", 1, true) then return true end
+    if h:find("最近", 1, true) then return true end
+    if t:find("recent", 1, true) or t:find("最近", 1, true) then return true end
+    return false
+end
+
+local function resolve_generic_search_template(feed, store_root)
+    if not (feed and feed.search and feed.search.href) then return nil end
+    kbpages._gopds_search_cache = kbpages._gopds_search_cache or {}
+    local key = feed.search.href
+    local cached = kbpages._gopds_search_cache[key]
+    if cached == nil then
+        local ok, tmpl = pcall(kbgopds.fetchSearchTemplate, feed)
+        cached = (ok and type(tmpl) == "string" and tmpl ~= "") and tmpl or false
+        kbpages._gopds_search_cache[key] = cached
+    end
+    local tmpl = cached or nil
+    if store_root and kbgopds.getRootUrl() then
+        kbpages._gopds_root_search_url = kbgopds.getRootUrl()
+        kbpages._gopds_root_search_template = tmpl or false
+    end
+    return tmpl
+end
+
+local function open_generic_search_dialog(plugin, template)
+    if not template then return end
+    local dlg
+    dlg = MultiInputDialog:new{
+        title = _("搜索 OPDS 目录"),
+        fields = {
+            {
+                description = _("关键词"),
+                text = "",
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("取消"),
+                    id = "close",
+                    callback = function() UIManager:close(dlg) end,
+                },
+                {
+                    text = _("搜索"),
+                    callback = function()
+                        local fields = dlg:getFields()
+                        local q = gtrim(fields[1] or "")
+                        UIManager:close(dlg)
+                        if q == "" then return end
+                        local surl = kbgopds.searchUrl(template, q)
+                        if not surl then
+                            UIManager:show(InfoMessage:new{ text = _("无法构造搜索地址"), timeout = 3 })
+                            return
+                        end
+                        showGenericFeed(plugin, surl, { title = T(_("搜索：%1"), q) })
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dlg)
+    dlg:onShowKeyboard()
+end
+
+-- 本机阅读记录（通用 OPDS 下无 on-deck，用本机下载目录里读过的书兜底「最近阅读」）
+local function scan_local_reading_records(limit)
+    local list = {}
+    local root = kbsettings.getDownloadDir()
+    if lfs.attributes(root, "mode") ~= "directory" then return list end
+    local function consider(path)
+        if not kbpages.isValidLocalFile(path) then return end
+        local ratio, read_at = kbpages.localBookProgress(path)
+        if (read_at or 0) <= 0 and not ratio then return end
+        local name = path:match("([^/]+)$") or path
+        local base = name:gsub("%.[^%.]+$", "")
+        local ext = (name:match("%.([^%.]+)$") or "epub"):lower()
+        list[#list + 1] = {
+            kind = "local_read",
+            text = base,
+            local_path = path,
+            format = ext,
+            meta_text = _("本机阅读"),
+            no_cover = true,
+            _read_ts = read_at or 0,
+        }
+    end
+    local function scan_dir(dir, depth)
+        local ok, iter, state = pcall(lfs.dir, dir)
+        if not ok then return end
+        local names = {}
+        for name in iter, state do
+            if name ~= "." and name ~= ".." then names[#names + 1] = name end
+        end
+        for _, name in ipairs(names) do
+            if name:sub(1, 1) ~= "." and not name:match("%.part$") and not name:match("%.tmp$") then
+                local full = dir .. "/" .. name
+                local attr = lfs.attributes(full)
+                if attr and attr.mode == "file" then
+                    consider(full)
+                elseif attr and attr.mode == "directory" and depth < 1 then
+                    scan_dir(full, depth + 1)
+                end
+            end
+        end
+    end
+    scan_dir(root, 0)
+    table.sort(list, function(a, b)
+        if a._read_ts ~= b._read_ts then return a._read_ts > b._read_ts end
+        return tostring(a.text) < tostring(b.text)
+    end)
+    local out = {}
+    for i = 1, math.min(limit or 12, #list) do out[i] = list[i] end
+    return out
+end
+
+local function generic_sort_by_group_position(group)
+    for i, e in ipairs(group) do e._gopds_orig = i end
+    table.sort(group, function(a, b)
+        local pa, pb = a.group_position, b.group_position
+        if pa and pb and pa ~= pb then return pa < pb end
+        if pa and not pb then return true end
+        if not pa and pb then return false end
+        return (a._gopds_orig or 0) < (b._gopds_orig or 0)
+    end)
+end
+
+-- 根据当前已加载条目构造系列/卷序上下文（belongs-to-collection + group-position）
+local function build_generic_chapter_context(grid, feed, book, feed_url)
+    local entries = {}
+    if grid and grid.items then
+        for _, item in ipairs(grid.items) do
+            if item and item.kind == "book" and item.generic_opds then
+                if item == book or (item._gopds_feed_url or "") == (book._gopds_feed_url or feed_url or "") then
+                    entries[#entries + 1] = item
+                end
+            end
+        end
+    end
+    local found = false
+    for _, e in ipairs(entries) do if e == book then found = true break end end
+    if not found then entries[#entries + 1] = book end
+
+    local collection = book.collection
+    local group = {}
+    if collection and collection ~= "" then
+        for _, e in ipairs(entries) do
+            if e.collection == collection then group[#group + 1] = e end
+        end
+    end
+    if #group == 0 then group = { book } end
+    generic_sort_by_group_position(group)
+    local idx = 1
+    for i, e in ipairs(group) do
+        if e == book then idx = i break end
+    end
+    local series_title = (collection and collection ~= "") and collection
+        or (book.title or book.text or _("OPDS"))
+    return {
+        series_title = series_title,
+        series_item = { id = collection or book.id or series_title, text = series_title },
+        series_id = nil,
+        books = group,
+        index = idx,
+        book = book,
+        label = book.title or book.text or "",
+        generic_opds = true,
+        feed_url = feed_url or (feed and feed.url),
+        feed_title = feed and feed.title or nil,
+    }
+end
+
+local function show_generic_book_summary(book)
+    local lines = {}
+    lines[#lines + 1] = _("作者：") .. (book.author or kbgopds.UNKNOWN_AUTHOR)
+    if book.collection and book.collection ~= "" then
+        local s = _("系列：") .. book.collection
+        if book.group_position then
+            s = s .. T(_("（第 %1 卷）"), tostring(book.group_position))
+        end
+        lines[#lines + 1] = s
+    end
+    local labels = {}
+    for fmt_i, fmt in ipairs(book.formats or {}) do
+        local label = fmt.label or fmt.ext or "?"
+        if not fmt.supported then label = label .. _("（不支持）") end
+        labels[#labels + 1] = label
+    end
+    if #labels > 0 then
+        lines[#lines + 1] = _("可用格式：") .. table.concat(labels, " / ")
+    end
+    if book.summary and book.summary ~= "" then
+        lines[#lines + 1] = ""
+        lines[#lines + 1] = book.summary
+    end
+    UIManager:show(TextViewer:new{
+        title = book.title or book.text or _("书籍信息"),
+        text = table.concat(lines, "\n"),
+    })
+end
+
+local function show_generic_book_dialog(plugin, grid, book, feed_url, feed)
+    local formats = book.formats or {}
+    if #formats == 0 then
+        UIManager:show(InfoMessage:new{ text = _("这本书没有可下载的格式"), timeout = 3 })
+        return
+    end
+    local supported_count = 0
+    for _, fmt in ipairs(formats) do
+        if fmt.supported then supported_count = supported_count + 1 end
+    end
+    if supported_count == 0 then
+        UIManager:show(InfoMessage:new{
+            text = _("没有插件支持的格式（支持 EPUB / PDF / CBZ）"),
+            timeout = 4,
+        })
+        return
+    end
+    local function choose(fmt)
+        if not fmt or not fmt.supported then
+            UIManager:show(InfoMessage:new{
+                text = T(_("不支持的格式：%1"), (fmt and (fmt.label or fmt.type)) or "?"),
+                timeout = 3,
+            })
+            return
+        end
+        book.format = fmt.ext:upper()
+        book.ext = fmt.ext
+        book.mime = fmt.type or ""
+        book.download_url = fmt.href
+        book.filename = (book.title or book.text or "book") .. "." .. fmt.ext
+        local ctx = build_generic_chapter_context(grid, feed, book, feed_url)
+        kbpages.downloadAndOpen(plugin, ctx.series_title, book, { chapter_context = ctx })
+    end
+    if #formats == 1 then
+        choose(formats[1])
+        return
+    end
+    local dialog
+    local buttons = {}
+    for fmt_i, fmt in ipairs(formats) do
+        local label = fmt.label or fmt.ext or "?"
+        if not fmt.supported then label = label .. _("（不支持）") end
+        buttons[#buttons + 1] = {
+            {
+                text = label,
+                callback = function()
+                    if not fmt.supported then
+                        UIManager:show(InfoMessage:new{
+                            text = T(_("不支持的格式：%1"), fmt.label or fmt.type or "?"),
+                            timeout = 3,
+                        })
+                        return
+                    end
+                    UIManager:close(dialog)
+                    choose(fmt)
+                end,
+            },
+        }
+    end
+    buttons[#buttons + 1] = {
+        {
+            text = _("取消"),
+            callback = function() UIManager:close(dialog) end,
+        },
+    }
+    dialog = ButtonDialog:new{
+        title = T(_("选择下载格式：%1"), book.title or book.text or ""),
+        buttons = buttons,
+    }
+    UIManager:show(dialog)
+end
+
+local function generic_download_and_open(plugin, series_title, book, opts)
+    opts = opts or {}
+    if not book.download_url or book.download_url == "" then
+        show_error(_("这本书没有可下载的格式"))
+        return
+    end
+    local dir, existing_path = kbpages.bookPath(series_title, book)
+    if not opts.force and existing_path and kbpages.isValidLocalFile(existing_path) then
+        logger.info("KavitaBooks: generic OPDS already downloaded, open directly", existing_path)
+        kbpages.openLocalFile(plugin, existing_path, opts)
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        local toast = show_progress_toast(T(_("正在下载：%1"), book.title or book.text or ""), nil)
+        local grid = opts.grid
+        local cell = opts.book_cell or opts.cell
+        if not cell and grid and opts.entry and grid.cell_by_entry then
+            cell = grid.cell_by_entry[opts.entry]
+        end
+        local cancel_after = opts.cancel_after
+        local started = socket.gettime()
+        local last_ui = -1
+        local on_progress = function(written)
+            if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
+                toast:cancel()
+            end
+            local now = socket.gettime()
+            if (last_ui < 0 or now - last_ui >= 0.5) and not toast.cancelled then
+                last_ui = now
+                toast:setProgress(written, nil)
+                if cell then
+                    cell:setProgress(nil, kbpages.humanSize(written))
+                end
+                UIManager:forceRePaint()
+            end
+            if UIManager.drainInput then UIManager:drainInput() end
+            if toast.cancelled then return false end
+        end
+        local ext = tostring(book.ext or book.format or "epub"):lower():gsub("[^%w]", "")
+        if ext == "" then ext = "epub" end
+        local fallback_name = book.filename or book.download_name or book.title or book.text or "book"
+        local path, filename_or_err, resp_headers = kbdownload.download_book(
+            book.download_url, dir, fallback_name, ext, on_progress)
+        toast:close()
+        if cell then cell:clearProgress() end
+        if not path then
+            local root = kbsettings.getDownloadDir()
+            if dir and dir ~= root then pcall(lfs.rmdir, dir) end
+            if filename_or_err == "cancelled" or toast.cancelled then
+                UIManager:show(InfoMessage:new{ text = _("已取消下载"), timeout = 3 })
+                return
+            end
+            logger.warn("KavitaBooks: generic OPDS download failed")
+            show_error(filename_or_err, _("下载失败"))
+            return
+        end
+        local filename = filename_or_err
+        book.filename = filename
+        book.saved_path = path
+        book.local_filename = filename
+        logger.info("KavitaBooks: generic OPDS downloaded", path)
+        kbpages.openLocalFile(plugin, path, opts)
+    end)
+end
+
+kbpages.downloadGenericBook = generic_download_and_open
+
+-- 从磁盘恢复的通用 OPDS 会话：按 feed_url 重新拉取目录，定位当前书并恢复卷序
+refresh_generic_session_books = function(sess, cb)
+    local feed_url = sess and sess.feed_url
+    if not feed_url or feed_url == "" then
+        cb(false, _("缺少 OPDS 目录地址，无法读取下一话"))
+        return
+    end
+    if not kbgopds.isEnabled() then
+        cb(false, _("当前书源不是通用 OPDS"))
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        local url = feed_url
+        local all_books, seen = {}, {}
+        local pages = 0
+        while url and pages < 10 do
+            local feed, err = kbgopds.fetchFeed(url)
+            if not feed then
+                if #all_books == 0 then
+                    cb(false, err or _("无法读取 OPDS 目录"))
+                    return
+                end
+                break
+            end
+            pages = pages + 1
+            for _, e in ipairs(feed.entries or {}) do
+                if e.kind == "book" and e.generic_opds then
+                    local k = generic_entry_key(e)
+                    if not k or not seen[k] then
+                        if k then seen[k] = true end
+                        all_books[#all_books + 1] = e
+                    end
+                end
+            end
+            url = feed.next_url
+        end
+        if #all_books == 0 then
+            cb(false, _("目录中没有可下载的书籍"))
+            return
+        end
+        local target = sess.book or {}
+        local collection = target.collection
+        if (not collection or collection == "") and sess.series_title and sess.series_title ~= "" then
+            for _, b in ipairs(all_books) do
+                if b.collection == sess.series_title then
+                    collection = sess.series_title
+                    break
+                end
+            end
+        end
+        local group = {}
+        if collection and collection ~= "" then
+            for _, b in ipairs(all_books) do
+                if b.collection == collection then group[#group + 1] = b end
+            end
+        end
+        if #group == 0 then group = all_books end
+        generic_sort_by_group_position(group)
+        local found_idx
+        for i, b in ipairs(group) do
+            if target.filename and b.filename and b.filename == target.filename then
+                found_idx = i
+                break
+            end
+        end
+        if not found_idx then
+            for i, b in ipairs(group) do
+                local bt, tt = b.title or b.text, target.text or target.title
+                if bt and tt and bt == tt then
+                    found_idx = i
+                    break
+                end
+            end
+        end
+        if not found_idx then
+            cb(false, _("目录内容已变化，无法定位当前书籍"))
+            return
+        end
+        local current = group[found_idx]
+        if target.filename and target.filename ~= "" then
+            -- 保留当前书已下载的真实文件名，避免下一次 bookPath 对不上
+            local p = util.splitFilePathName(sess.path or "")
+            if p and p ~= "" and target.filename == (sess.path and sess.path:match("([^/]+)$") or "") then
+                current.filename = target.filename
+            end
+        end
+        sess.books = group
+        sess.index = found_idx
+        sess.book = current
+        sess.generic_opds = true
+        if collection and collection ~= "" then sess.series_title = collection end
+        persist_reading_session()
+        cb(true)
+    end)
+end
+
+showGenericFeed = function(plugin, feed_url, opts)
+    opts = opts or {}
+    if not feed_url or feed_url == "" then
+        show_error(_("缺少 OPDS 目录地址"))
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        local busy
+        local feed = opts.feed
+        if not feed then
+            busy = show_busy(T(_("正在加载 OPDS 目录…")))
+            local err
+            feed, err = kbgopds.fetchFeed(feed_url)
+            if not feed then
+                close_busy(busy)
+                show_error(err, _("无法读取 OPDS 目录"))
+                return
+            end
+        end
+        local search_template = resolve_generic_search_template(feed, false)
+        if not search_template and kbpages._gopds_root_search_template
+            and kbpages._gopds_root_search_url == kbgopds.getRootUrl() then
+            search_template = kbpages._gopds_root_search_template or nil
+        end
+        if busy then close_busy(busy) end
+
+        local entries = {}
+        for entry_i, e in ipairs(feed.entries or {}) do
+            if e.kind == "book" then
+                e.cover_url = e.cover
+                e.meta_text = e.author or kbgopds.UNKNOWN_AUTHOR
+                e._gopds_feed_url = feed_url
+                entries[#entries + 1] = e
+            elseif e.kind == "nav" then
+                e.cover_url = nil
+                e.meta_text = _("目录")
+                entries[#entries + 1] = e
+            end
+        end
+        if #entries == 0 then
+            UIManager:show(InfoMessage:new{ text = _("这个目录里没有内容"), timeout = 3 })
+            return
+        end
+        local next_url = feed.next_url
+        local seen = {}
+        for _, e in ipairs(entries) do
+            local k = generic_entry_key(e)
+            if k then seen[k] = true end
+        end
+        local total = feed.total
+        local title = opts.title or feed.title or _("OPDS 目录")
+        local grid
+        local function reopen_feed()
+            if grid and not grid._closing then
+                forget(grid)
+                UIManager:close(grid)
+            end
+            showGenericFeed(plugin, feed_url, { title = title })
+        end
+
+        local filter_text, filter_cb
+        if search_template then
+            filter_text = _("搜索")
+            filter_cb = function()
+                open_generic_search_dialog(plugin, search_template)
+            end
+        end
+
+        local subtitle
+        if feed.total then
+            subtitle = T(_("共 %1 项"), feed.total)
+        else
+            subtitle = T(_("已加载 %1 项"), #entries)
+        end
+
+        local function normalize_more_feed(nf)
+            local out = {}
+            for entry_i, e in ipairs(nf.entries or {}) do
+                if e.kind == "book" then
+                    e.cover_url = e.cover
+                    e.meta_text = e.author or kbgopds.UNKNOWN_AUTHOR
+                    e._gopds_feed_url = feed_url
+                    out[#out + 1] = e
+                elseif e.kind == "nav" then
+                    e.cover_url = nil
+                    e.meta_text = _("目录")
+                    out[#out + 1] = e
+                end
+            end
+            return out
+        end
+
+        grid = KbGrid:new{
+            title = title,
+            subtitle = subtitle,
+            items = entries,
+            count = total,
+            has_more = next_url ~= nil,
+            fetch_more = function()
+                if not next_url then return {}, false, total end
+                local new_items = {}
+                local tries = 0
+                while #new_items == 0 and next_url and tries < 3 do
+                    tries = tries + 1
+                    local nf, nerr = kbgopds.fetchFeed(next_url)
+                    if not nf then
+                        if #new_items == 0 then
+                            UIManager:show(InfoMessage:new{
+                                text = T(_("加载失败：%1"), nerr or _("未知错误")),
+                                timeout = 4,
+                            })
+                            return nil
+                        end
+                        break
+                    end
+                    next_url = nf.next_url
+                    if nf.total then total = nf.total end
+                    for _, e in ipairs(normalize_more_feed(nf)) do
+                        local k = generic_entry_key(e)
+                        if not k or not seen[k] then
+                            if k then seen[k] = true end
+                            new_items[#new_items + 1] = e
+                        end
+                    end
+                end
+                return new_items, next_url ~= nil, total
+            end,
+            view_mode = kbsettings.getViewMode(),
+            filter_text = filter_text,
+            filter_cb = filter_cb,
+            view_text = kbpages.view_label(),
+            view_cb = function()
+                kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
+                reopen_feed()
+            end,
+            title_bar_left_icon = "back.top",
+            left_button_cb = function(g)
+                forget(g)
+                UIManager:close(g)
+            end,
+            close_cb = function(g) forget(g) end,
+            meta_text_cb = function(e)
+                if e.kind == "book" then return e.author or kbgopds.UNKNOWN_AUTHOR end
+                if e.kind == "nav" then return _("目录") end
+                return ""
+            end,
+            item_select_cb = function(g, item)
+                if item.kind == "nav" then
+                    if item.href then
+                        showGenericFeed(plugin, item.href, { title = item.text or item.title })
+                    else
+                        show_error(_("缺少目录地址"))
+                    end
+                elseif item.kind == "book" then
+                    show_generic_book_dialog(plugin, g, item, feed_url, feed)
+                end
+            end,
+            item_hold_cb = function(g, item)
+                if item.kind == "book" then
+                    show_generic_book_summary(item)
+                elseif item.kind == "nav" and item.summary and item.summary ~= "" then
+                    UIManager:show(TextViewer:new{
+                        title = item.text or item.title or _("目录"),
+                        text = item.summary,
+                    })
+                end
+            end,
+        }
+        remember(grid)
+        push_view({ kind = "opds_feed", widget = grid, url = feed_url, title = title })
+        UIManager:show(grid)
+        kbpages._dev_last_grid = grid
+        if opts.initial_scroll and opts.initial_scroll > 0 then
+            UIManager:nextTick(function()
+                if not grid._closing and grid.scroll then
+                    grid.scroll:scrollToRatio(nil, opts.initial_scroll)
+                end
+            end)
+        end
+        if opts.on_shown then pcall(opts.on_shown, grid) end
+    end)
+end
+kbpages.showGenericFeed = showGenericFeed
+
+function kbpages.showGenericHomeMenu(plugin, grid)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("%1 · 数据源：通用 OPDS"), kbsettings.getShelfName()),
+        buttons = {
+            {
+                {
+                    text = _("刷新书架"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages._gopds_home_cache = nil
+                        kbpages.closeAll()
+                        showGenericHome(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读统计与目标…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages.showStats(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("设置"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        plugin:showSettingsDialog(function()
+                            kbpages.closeAll()
+                            kbpages.openBookshelf(plugin)
+                        end)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读进度同步（kosync）说明"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        plugin:showKosyncHelp()
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("关闭"),
+                    callback = function() UIManager:close(dialog) end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+showGenericHome = function(plugin, opts)
+    opts = opts or {}
+    NetworkMgr:runWhenConnected(function()
+        local root_url = kbgopds.getRootUrl()
+        if not root_url or root_url == "" then
+            show_error(_("请先在设置中配置 OPDS 根 URL"))
+            return
+        end
+        local base = opts.use_cache and kbpages._gopds_home_cache or nil
+        if not base then
+            local busy = show_busy(T(_("正在加载%1…"), kbsettings.getShelfName()))
+            local root_feed, err = kbgopds.fetchFeed(root_url)
+            if not root_feed then
+                close_busy(busy)
+                show_error(err, _("无法读取 OPDS 根目录"))
+                return
+            end
+            resolve_generic_search_template(root_feed, true)
+
+            local nav_entries, root_books = {}, {}
+            for _, e in ipairs(root_feed.entries or {}) do
+                if e.kind == "nav" then
+                    nav_entries[#nav_entries + 1] = e
+                elseif e.kind == "book" then
+                    e.generic_opds = true
+                    e._gopds_feed_url = root_url
+                    root_books[#root_books + 1] = e
+                end
+            end
+
+            -- 「最近添加」：优先根 feed 里对应的导航项；否则动态发现 <root>/recent
+            local recent_entry
+            for _, e in ipairs(nav_entries) do
+                if is_recent_nav_entry(e) then
+                    recent_entry = e
+                    break
+                end
+            end
+            local recent_url = recent_entry and recent_entry.href or kbgopds.recentFallbackUrl()
+            local recent_feed, recent_nav
+            if recent_url then
+                local rf = kbgopds.fetchFeed(recent_url)
+                if rf and #rf.entries > 0 then
+                    recent_feed = rf
+                    recent_feed.url = recent_url
+                    recent_nav = recent_entry or {
+                        kind = "nav",
+                        id = "__recent__",
+                        key = "__recent__",
+                        text = _("最近添加"),
+                        title = _("最近添加"),
+                        href = recent_url,
+                        meta_text = _("目录"),
+                    }
+                end
+            end
+            close_busy(busy)
+            base = {
+                root_feed = root_feed,
+                nav_entries = nav_entries,
+                root_books = root_books,
+                recent_feed = recent_feed,
+                recent_nav = recent_nav,
+            }
+            kbpages._gopds_home_cache = base
+        end
+
+        local items = {}
+        local local_recent = scan_local_reading_records(12)
+        local recent_books = {}
+        if base.recent_feed then
+            for _, e in ipairs(base.recent_feed.entries or {}) do
+                if e.kind == "book" then
+                    e.generic_opds = true
+                    e.cover_url = e.cover
+                    e.meta_text = e.author or kbgopds.UNKNOWN_AUTHOR
+                    e._gopds_feed_url = base.recent_feed.url
+                    recent_books[#recent_books + 1] = e
+                    if #recent_books >= 12 then break end
+                end
+            end
+        end
+
+        if #local_recent > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("最近阅读 · %1 本"), #local_recent) }
+            for _, e in ipairs(local_recent) do
+                e.cover_url = nil
+                items[#items + 1] = e
+            end
+        end
+        if #recent_books > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("最近添加 · %1 本"), #recent_books) }
+            for _, e in ipairs(recent_books) do
+                items[#items + 1] = e
+            end
+            local rnav = base.recent_nav
+            if rnav and rnav.href then
+                items[#items + 1] = {
+                    kind = "nav",
+                    id = "__recent_more__",
+                    text = _("查看全部最近添加"),
+                    title = _("查看全部最近添加"),
+                    href = rnav.href,
+                    meta_text = _("目录"),
+                    no_cover = true,
+                }
+            end
+        end
+        if #base.nav_entries > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("浏览 · %1 个目录"), #base.nav_entries) }
+            for nav_i, e in ipairs(base.nav_entries) do
+                e.cover_url = nil
+                e.meta_text = _("目录")
+                items[#items + 1] = e
+            end
+        elseif #base.root_books > 0 then
+            local h = base.root_feed.title ~= "" and base.root_feed.title or _("目录")
+            items[#items + 1] = { kind = "header", text = h }
+            for _, e in ipairs(base.root_books) do
+                e.cover_url = e.cover
+                e.meta_text = e.author or kbgopds.UNKNOWN_AUTHOR
+                e._gopds_feed_url = root_url
+                items[#items + 1] = e
+            end
+        end
+
+        local has_content = #local_recent > 0 or #recent_books > 0
+            or #base.nav_entries > 0 or #base.root_books > 0
+        if not has_content then
+            UIManager:show(InfoMessage:new{ text = _("OPDS 目录中没有可显示的内容"), timeout = 3 })
+            return
+        end
+        if kbsettings.getShowStatsHome() then
+            table.insert(items, 1, {
+                kind = "custom",
+                build = function(menu) return kbpages.buildStatsHomeWidget(menu) end,
+            })
+        end
+
+        local subtitle = T(_("通用 OPDS · %1 个目录"), #base.nav_entries)
+        if #recent_books > 0 then
+            subtitle = subtitle .. T(_(" · 最近添加 %1 本"), #recent_books)
+        end
+        local grid
+        local function reopen_home()
+            if grid and not grid._closing then
+                forget(grid)
+                UIManager:close(grid)
+            end
+            kbpages._gopds_home_cache = nil
+            showGenericHome(plugin)
+        end
+        local search_template = kbpages._gopds_root_search_url == kbgopds.getRootUrl()
+            and kbpages._gopds_root_search_template or nil
+        local home_filter_text, home_filter_cb
+        if search_template then
+            home_filter_text = _("搜索")
+            home_filter_cb = function() open_generic_search_dialog(plugin, search_template) end
+        end
+        grid = KbGrid:new{
+            title = kbsettings.getShelfName(),
+            subtitle = subtitle,
+            item_table = items,
+            view_mode = kbsettings.getViewMode(),
+            filter_text = home_filter_text,
+            filter_cb = home_filter_cb,
+            view_text = kbpages.view_label(),
+            view_cb = function()
+                kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
+                reopen_home()
+            end,
+            meta_text_cb = function(e)
+                if e.kind == "local_read" then return _("本机阅读") end
+                if e.kind == "nav" then return _("目录") end
+                if e.kind == "book" then return e.author or kbgopds.UNKNOWN_AUTHOR end
+                return ""
+            end,
+            item_select_cb = function(g, item)
+                if item.kind == "nav" then
+                    if item.href then
+                        showGenericFeed(plugin, item.href, { title = item.text or item.title })
+                    else
+                        show_error(_("缺少目录地址"))
+                    end
+                elseif item.kind == "book" then
+                    local source_url = item._gopds_feed_url or base.recent_feed and base.recent_feed.url or root_url
+                    local source_feed = (base.recent_feed and source_url == base.recent_feed.url) and base.recent_feed or base.root_feed
+                    show_generic_book_dialog(plugin, g, item, source_url, source_feed)
+                elseif item.kind == "local_read" then
+                    if item.local_path and kbpages.isValidLocalFile(item.local_path) then
+                        local filename = item.local_path:match("([^/]+)$") or item.text
+                        local book = { text = item.text, filename = filename, format = item.format or "epub" }
+                        local ctx = {
+                            series_title = item.text,
+                            series_item = { id = item.text, text = item.text },
+                            books = { book },
+                            index = 1,
+                            book = book,
+                            label = item.text,
+                            generic_opds = false,
+                        }
+                        kbpages.openLocalFile(plugin, item.local_path, { chapter_context = ctx })
+                    else
+                        show_error(_("本地文件不存在或已损坏"))
+                    end
+                end
+            end,
+            item_hold_cb = function(g, item)
+                if item.kind == "book" then
+                    show_generic_book_summary(item)
+                elseif item.kind == "local_read" then
+                    UIManager:show(InfoMessage:new{ text = item.local_path or "", timeout = 3 })
+                end
+            end,
+            left_button_cb = function(g)
+                kbpages.showGenericHomeMenu(plugin, g)
+            end,
+            close_cb = function(g) forget(g) end,
+        }
+        remember(grid)
+        push_view({ kind = "opds_home", widget = grid })
+        UIManager:show(grid)
+        kbpages._dev_last_grid = grid
+        if opts.initial_scroll and opts.initial_scroll > 0 then
+            UIManager:nextTick(function()
+                if not grid._closing and grid.scroll then
+                    grid.scroll:scrollToRatio(nil, opts.initial_scroll)
+                end
+            end)
+        end
+        if opts.on_shown then pcall(opts.on_shown, grid) end
+    end)
+end
+kbpages.showGenericHome = showGenericHome
+
+------------------------------------------------------------------------
+-- WebDAV 书源（FR-19 / 阶段 3）：根/多级目录 → 自然序卷册 → 下载打开
+------------------------------------------------------------------------
+
+local function webdav_meta_text(e, is_dir)
+    if is_dir then return _("目录") end
+    local parts = {}
+    if e.format and e.format ~= "" then parts[#parts + 1] = e.format end
+    if type(e.size) == "number" then parts[#parts + 1] = kbpages.humanSize(e.size) end
+    if type(e.mtime) == "number" then parts[#parts + 1] = os.date("%Y-%m-%d", e.mtime) end
+    return table.concat(parts, " · ")
+end
+
+local function make_webdav_book(entry, dir_relpath)
+    local ext = tostring(entry.ext or ""):lower()
+    local title = entry.title or entry.text or (entry.filename or ""):gsub("%.[^%.]+$", "")
+    local book = {
+        kind = "book",
+        id = entry.relpath,
+        key = entry.relpath,
+        text = title,
+        title = title,
+        filename = entry.filename or entry.name,
+        download_name = entry.filename or entry.name,
+        ext = ext,
+        format = entry.format or ext:upper(),
+        size = entry.size,
+        mtime = entry.mtime,
+        download_url = entry.url,
+        webdav = true,
+        hide_badge = true,
+        hide_read_progress = true,
+        no_cover = true,
+        cover_url = nil,
+        webdav_dir = tostring(dir_relpath or ""),
+        webdav_relpath = entry.relpath,
+    }
+    book.meta_text = webdav_meta_text(book, false)
+    return book
+end
+
+local function make_webdav_dir_entry(entry)
+    return {
+        kind = "nav",
+        id = entry.relpath,
+        key = "dir:" .. tostring(entry.relpath),
+        text = entry.name,
+        title = entry.name,
+        relpath = entry.relpath,
+        webdav = true,
+        hide_badge = true,
+        hide_read_progress = true,
+        no_cover = true,
+        cover_url = nil,
+        meta_text = _("目录"),
+    }
+end
+
+local function webdav_last_segment(relpath, fallback)
+    local seg = tostring(relpath or ""):gsub("/+$", ""):match("([^/]+)$")
+    if seg and seg ~= "" then return seg end
+    return fallback or _("WebDAV")
+end
+
+local function webdav_match_filter(e, q)
+    if not q or q == "" then return true end
+    local hay = tostring(e.filename or e.title or e.text or e.name or ""):lower()
+    return hay:find(q, 1, true) ~= nil
+end
+
+local function open_webdav_filter_dialog(plugin, relpath, title, current)
+    local dialog
+    dialog = MultiInputDialog:new{
+        title = T(_("筛选当前目录：%1"), title or _("WebDAV")),
+        fields = {
+            {
+                description = _("按文件名/书名筛选（留空显示全部）"),
+                text = current or "",
+                hint = _("输入关键词"),
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("取消"),
+                    id = "close",
+                    callback = function()
+                        UIManager:close(dialog)
+                    end,
+                },
+                {
+                    text = _("确定"),
+                    callback = function()
+                        local fields = dialog:getFields()
+                        local q = gtrim(fields[1] or "")
+                        UIManager:close(dialog)
+                        if relpath and relpath ~= "" then
+                            showWebdavDir(plugin, relpath, { title = title, filter = q })
+                        else
+                            showWebdavHome(plugin, { filter = q })
+                        end
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+local function show_webdav_book_summary(book)
+    local lines = {
+        _("文件名：") .. tostring(book.filename or book.text or ""),
+    }
+    if book.format and book.format ~= "" then
+        lines[#lines + 1] = _("格式：") .. tostring(book.format)
+    end
+    if type(book.size) == "number" then
+        lines[#lines + 1] = _("大小：") .. kbpages.humanSize(book.size)
+    end
+    if type(book.mtime) == "number" then
+        lines[#lines + 1] = _("修改时间：") .. os.date("%Y-%m-%d %H:%M", book.mtime)
+    end
+    local rel = tostring(book.webdav_dir or "")
+    lines[#lines + 1] = _("位置：") .. (rel ~= "" and ("/" .. rel) or "/")
+    UIManager:show(TextViewer:new{
+        title = book.title or book.text or _("书籍信息"),
+        text = table.concat(lines, "\n"),
+    })
+end
+
+-- 构造 WebDAV 阅读上下文：同目录自然序；根下散文件每本独立（不把根目录当系列）
+local function build_webdav_chapter_context(grid, dir_relpath, dir_title, book)
+    local rel = tostring(dir_relpath or "")
+    if rel == "" then
+        local title = book.title or book.text or _("WebDAV")
+        return {
+            series_title = title,
+            series_item = { id = title, text = title },
+            series_id = nil,
+            books = { book },
+            index = 1,
+            book = book,
+            label = title,
+            webdav = true,
+            webdav_dir = "",
+        }
+    end
+    local group = {}
+    if grid and grid.items then
+        for item_i, item in ipairs(grid.items) do
+            if item and item.kind == "book" and item.webdav and item.webdav_dir == rel then
+                group[#group + 1] = item
+            end
+        end
+    end
+    local found = false
+    for item_i, item in ipairs(group) do
+        if item == book then found = true break end
+    end
+    if not found then group[#group + 1] = book end
+    local idx = 1
+    for item_i, item in ipairs(group) do
+        if item == book then idx = item_i break end
+    end
+    local title = (dir_title and dir_title ~= "") and dir_title or webdav_last_segment(rel, _("WebDAV"))
+    return {
+        series_title = title,
+        series_item = { id = rel, text = title },
+        series_id = nil,
+        books = group,
+        index = idx,
+        book = book,
+        label = book.title or book.text or "",
+        webdav = true,
+        webdav_dir = rel,
+        feed_title = title,
+    }
+end
+
+local function open_webdav_book(plugin, grid, book, dir_relpath, dir_title)
+    local ctx = build_webdav_chapter_context(grid, dir_relpath, dir_title, book)
+    kbpages.downloadAndOpen(plugin, ctx.series_title, book, {
+        chapter_context = ctx,
+        grid = grid,
+        entry = book,
+    })
+end
+
+showWebdavDir = function(plugin, relpath, opts)
+    opts = opts or {}
+    local rel = tostring(relpath or ""):gsub("^/+", ""):gsub("/+$", "")
+    if rel == "" then
+        showWebdavHome(plugin, opts)
+        return
+    end
+    NetworkMgr:runWhenConnected(function()
+        local root_url = kbwebdav.getRootUrl()
+        if not root_url or root_url == "" then
+            show_error(_("请先在设置中配置 WebDAV 根 URL"))
+            return
+        end
+        local cache_key = root_url .. "|" .. rel
+        local data = opts.use_cache and kbpages._webdav_dir_cache[cache_key] or nil
+        if not data then
+            local busy = show_busy(T(_("正在读取 WebDAV 目录…")))
+            local err
+            data, err = kbwebdav.list(rel)
+            close_busy(busy)
+            if not data then
+                show_error(err, _("无法读取 WebDAV 目录"))
+                return
+            end
+            kbpages._webdav_dir_cache[cache_key] = data
+        end
+        local filter = gtrim(opts.filter or ""):lower()
+        local title = (opts.title and opts.title ~= "") and opts.title or webdav_last_segment(rel, _("WebDAV"))
+        local items = {}
+        local ndirs, nfiles = 0, 0
+        for de_i, de in ipairs(data.dirs or {}) do
+            local e = make_webdav_dir_entry(de)
+            if webdav_match_filter(e, filter) then
+                ndirs = ndirs + 1
+                items[#items + 1] = e
+            end
+        end
+        for fe_i, fe in ipairs(data.files or {}) do
+            local b = make_webdav_book(fe, rel)
+            if webdav_match_filter(b, filter) then
+                nfiles = nfiles + 1
+                items[#items + 1] = b
+            end
+        end
+        if #items == 0 then
+            UIManager:show(InfoMessage:new{
+                text = filter ~= "" and _("没有匹配的文件") or _("这个目录里没有可阅读的文件"),
+                timeout = 3,
+            })
+            return
+        end
+        local grid
+        local function reopen_dir()
+            if grid and not grid._closing then
+                forget(grid)
+                UIManager:close(grid)
+            end
+            showWebdavDir(plugin, rel, { title = title, filter = filter })
+        end
+        local subtitle = T(_("WebDAV · %1 个目录 · %2 本书"), ndirs, nfiles)
+        if filter ~= "" then
+            subtitle = subtitle .. T(_(" · 筛选：%1"), filter)
+        end
+        grid = KbGrid:new{
+            title = title,
+            subtitle = subtitle,
+            items = items,
+            view_mode = kbsettings.getViewMode(),
+            filter_text = _("筛选"),
+            filter_cb = function() open_webdav_filter_dialog(plugin, rel, title, filter) end,
+            view_text = kbpages.view_label(),
+            view_cb = function()
+                kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
+                reopen_dir()
+            end,
+            title_bar_left_icon = "back.top",
+            left_button_cb = function(g)
+                forget(g)
+                UIManager:close(g)
+            end,
+            close_cb = function(g) forget(g) end,
+            meta_text_cb = function(e)
+                if e.kind == "nav" then return _("目录") end
+                if e.kind == "book" then return e.meta_text or webdav_meta_text(e, false) end
+                return ""
+            end,
+            item_select_cb = function(g, item)
+                if item.kind == "nav" then
+                    showWebdavDir(plugin, item.relpath, { title = item.title or item.text })
+                elseif item.kind == "book" then
+                    open_webdav_book(plugin, g, item, rel, title)
+                end
+            end,
+            item_hold_cb = function(g, item)
+                if item.kind == "book" then
+                    show_webdav_book_summary(item)
+                end
+            end,
+        }
+        remember(grid)
+        push_view({ kind = "webdav_dir", widget = grid, relpath = rel, title = title })
+        UIManager:show(grid)
+        kbpages._dev_last_grid = grid
+        if opts.initial_scroll and opts.initial_scroll > 0 then
+            UIManager:nextTick(function()
+                if not grid._closing and grid.scroll then
+                    grid.scroll:scrollToRatio(nil, opts.initial_scroll)
+                end
+            end)
+        end
+        if opts.on_shown then pcall(opts.on_shown, grid) end
+    end)
+end
+kbpages.showWebdavDir = showWebdavDir
+
+-- 从磁盘恢复的 WebDAV 会话：重新列同目录并按自然序定位当前书
+refresh_webdav_session_books = function(sess, cb)
+    local rel = tostring(sess and sess.webdav_dir or "")
+    NetworkMgr:runWhenConnected(function()
+        local data, err = kbwebdav.list(rel)
+        if not data then
+            cb(false, err or _("无法读取 WebDAV 目录"))
+            return
+        end
+        local books = {}
+        for fe_i, fe in ipairs(data.files or {}) do
+            books[#books + 1] = make_webdav_book(fe, rel)
+        end
+        if #books == 0 then
+            cb(false, _("目录中没有可阅读的书籍"))
+            return
+        end
+        local target = sess.book or {}
+        local found_idx
+        for b_i, b in ipairs(books) do
+            if target.filename and b.filename == target.filename then
+                found_idx = b_i
+                break
+            end
+        end
+        if not found_idx and target.webdav_relpath then
+            for b_i, b in ipairs(books) do
+                if b.webdav_relpath == target.webdav_relpath then
+                    found_idx = b_i
+                    break
+                end
+            end
+        end
+        if not found_idx and target.text then
+            for b_i, b in ipairs(books) do
+                if b.text == target.text then
+                    found_idx = b_i
+                    break
+                end
+            end
+        end
+        if not found_idx then
+            cb(false, _("目录内容已变化，无法定位当前书籍"))
+            return
+        end
+        local current = books[found_idx]
+        if target.filename and target.filename ~= "" then
+            local cur_name = sess.path and sess.path:match("([^/]+)$") or ""
+            if target.filename == cur_name then
+                current.filename = target.filename
+            end
+        end
+        sess.books = books
+        sess.index = found_idx
+        sess.book = current
+        sess.webdav = true
+        sess.webdav_dir = rel
+        sess.webdav_title = sess.webdav_title or webdav_last_segment(rel, _("WebDAV"))
+        if not sess.series_title or sess.series_title == "" then
+            sess.series_title = sess.webdav_title
+        end
+        persist_reading_session()
+        cb(true)
+    end)
+end
+
+function kbpages.showWebdavHomeMenu(plugin, grid)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("%1 · 数据源：WebDAV"), kbsettings.getShelfName()),
+        buttons = {
+            {
+                {
+                    text = _("刷新书架"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages._webdav_home_cache = nil
+                        kbpages._webdav_dir_cache = {}
+                        kbpages.closeAll()
+                        showWebdavHome(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读统计与目标…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages.showStats(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("设置"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        plugin:showSettingsDialog(function()
+                            kbpages.closeAll()
+                            kbpages.openBookshelf(plugin)
+                        end)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读进度同步说明"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        plugin:showKosyncHelp()
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("关闭"),
+                    callback = function() UIManager:close(dialog) end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+showWebdavHome = function(plugin, opts)
+    opts = opts or {}
+    NetworkMgr:runWhenConnected(function()
+        local root_url = kbwebdav.getRootUrl()
+        if not root_url or root_url == "" then
+            show_error(_("请先在设置中配置 WebDAV 根 URL"))
+            return
+        end
+        local base = opts.use_cache and kbpages._webdav_home_cache or nil
+        if base and base.root_url ~= root_url then base = nil end
+        if not base then
+            local busy = show_busy(T(_("正在加载%1…"), kbsettings.getShelfName()))
+            local data, err = kbwebdav.list("")
+            close_busy(busy)
+            if not data then
+                show_error(err, _("无法读取 WebDAV 根目录"))
+                return
+            end
+            base = { root_url = root_url, data = data }
+            kbpages._webdav_home_cache = base
+        end
+        local filter = gtrim(opts.filter or ""):lower()
+        local dirs_f, files_f = {}, {}
+        for de_i, de in ipairs(base.data.dirs or {}) do
+            local e = make_webdav_dir_entry(de)
+            if webdav_match_filter(e, filter) then dirs_f[#dirs_f + 1] = e end
+        end
+        for fe_i, fe in ipairs(base.data.files or {}) do
+            local b = make_webdav_book(fe, "")
+            if webdav_match_filter(b, filter) then files_f[#files_f + 1] = b end
+        end
+        local local_recent = scan_local_reading_records(12)
+        if #dirs_f == 0 and #files_f == 0 and #local_recent == 0 then
+            UIManager:show(InfoMessage:new{
+                text = filter ~= "" and _("没有匹配的文件") or _("WebDAV 目录为空"),
+                timeout = 3,
+            })
+            return
+        end
+        local items = {}
+        if #local_recent > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("最近阅读 · %1 本"), #local_recent) }
+            for re_i, re in ipairs(local_recent) do
+                re.cover_url = nil
+                re.webdav = true
+                re.hide_read_progress = true
+                items[#items + 1] = re
+            end
+        end
+        if #dirs_f > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("系列 · %1 个"), #dirs_f) }
+            for de_i, de in ipairs(dirs_f) do items[#items + 1] = de end
+        end
+        if #files_f > 0 then
+            items[#items + 1] = { kind = "header", text = T(_("单本 · %1 本"), #files_f) }
+            for fb_i, fb in ipairs(files_f) do items[#items + 1] = fb end
+        end
+        if kbsettings.getShowStatsHome() then
+            table.insert(items, 1, {
+                kind = "custom",
+                build = function(menu) return kbpages.buildStatsHomeWidget(menu) end,
+            })
+        end
+        local subtitle = T(_("WebDAV · %1 个系列 · %2 本单本"), #dirs_f, #files_f)
+        if filter ~= "" then
+            subtitle = subtitle .. T(_(" · 筛选：%1"), filter)
+        end
+        local grid
+        local function reopen_home()
+            if grid and not grid._closing then
+                forget(grid)
+                UIManager:close(grid)
+            end
+            showWebdavHome(plugin, { filter = filter, use_cache = true })
+        end
+        grid = KbGrid:new{
+            title = kbsettings.getShelfName(),
+            subtitle = subtitle,
+            item_table = items,
+            view_mode = kbsettings.getViewMode(),
+            filter_text = _("筛选"),
+            filter_cb = function() open_webdav_filter_dialog(plugin, "", kbsettings.getShelfName(), filter) end,
+            view_text = kbpages.view_label(),
+            view_cb = function()
+                kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
+                reopen_home()
+            end,
+            cloud_text = _("云端导入"),
+            cloud_cb = function() showCloudImport(plugin, {}) end,
+            meta_text_cb = function(e)
+                if e.kind == "local_read" then return _("本机阅读") end
+                if e.kind == "nav" then return _("目录") end
+                if e.kind == "book" then return e.meta_text or "" end
+                return ""
+            end,
+            item_select_cb = function(g, item)
+                if item.kind == "nav" then
+                    showWebdavDir(plugin, item.relpath, { title = item.title or item.text })
+                elseif item.kind == "book" then
+                    open_webdav_book(plugin, g, item, "", "")
+                elseif item.kind == "local_read" then
+                    if item.local_path and kbpages.isValidLocalFile(item.local_path) then
+                        local filename = item.local_path:match("([^/]+)$") or item.text
+                        local book = { text = item.text, filename = filename, format = item.format or "epub" }
+                        local ctx = {
+                            series_title = item.text,
+                            series_item = { id = item.text, text = item.text },
+                            books = { book },
+                            index = 1,
+                            book = book,
+                            label = item.text,
+                        }
+                        kbpages.openLocalFile(plugin, item.local_path, { chapter_context = ctx })
+                    else
+                        show_error(_("本地文件不存在或已损坏"))
+                    end
+                end
+            end,
+            item_hold_cb = function(g, item)
+                if item.kind == "book" then
+                    show_webdav_book_summary(item)
+                elseif item.kind == "local_read" then
+                    UIManager:show(InfoMessage:new{ text = item.local_path or "", timeout = 3 })
+                end
+            end,
+            left_button_cb = function(g)
+                kbpages.showWebdavHomeMenu(plugin, g)
+            end,
+            close_cb = function(g) forget(g) end,
+        }
+        remember(grid)
+        push_view({ kind = "webdav_home", widget = grid })
+        UIManager:show(grid)
+        kbpages._dev_last_grid = grid
+        if opts.initial_scroll and opts.initial_scroll > 0 then
+            UIManager:nextTick(function()
+                if not grid._closing and grid.scroll then
+                    grid.scroll:scrollToRatio(nil, opts.initial_scroll)
+                end
+            end)
+        end
+        if opts.on_shown then pcall(opts.on_shown, grid) end
+    end)
+end
+kbpages.showWebdavHome = showWebdavHome
+
+-- FR-21：云端导入列表（仅 WebDAV 书源）。浏览 kavita-books-sync/books/，
+-- 下载后按 docHash（partialMD5）与 Android 端进度互通；不做本地导入 / 上传。
+local function cloud_entry_meta_text(it)
+    local parts = {}
+    if it.author and it.author ~= "" then parts[#parts + 1] = it.author end
+    if it.size and it.size > 0 then parts[#parts + 1] = kbpages.humanSize(it.size) end
+    if it.updated_at then
+        parts[#parts + 1] = os.date("%Y-%m-%d %H:%M", it.updated_at)
+    end
+    parts[#parts + 1] = it.is_local and _("已在本机") or _("未下载")
+    if it.meta_missing then parts[#parts + 1] = _("元数据缺失") end
+    return table.concat(parts, " · ")
+end
+
+local function build_cloud_context(entry)
+    local book = {
+        text = entry.title,
+        filename = entry.filename,
+        format = entry.ext,
+        ext = entry.ext,
+    }
+    return {
+        series_title = entry.title,
+        series_item = { id = entry.doc_hash, text = entry.title },
+        books = { book },
+        index = 1,
+        book = book,
+        label = entry.title,
+        webdav = true,
+    }
+end
+
+local function open_cloud_book(plugin, grid, entry)
+    if entry.local_path and kbpages.isValidLocalFile(entry.local_path) then
+        kbpages.openLocalFile(plugin, entry.local_path, { chapter_context = build_cloud_context(entry) })
+        return
+    end
+    if kbcloud.isDownloading(entry.doc_hash) then
+        UIManager:show(InfoMessage:new{ text = _("正在下载，请稍候"), timeout = 2 })
+        return
+    end
+    local confirm_dlg
+    confirm_dlg = ConfirmBox:new{
+        text = T(_("下载这本书？\n%1\n%2"), entry.title, entry.author ~= "" and entry.author or _("未知作者")),
+        ok_text = _("下载"),
+        cancel_text = _("取消"),
+        ok_callback = function()
+            local toast = show_progress_toast(T(_("正在下载：%1"), entry.title), nil)
+            local cell = grid and grid.cell_by_entry and grid.cell_by_entry[entry]
+            local started = socket.gettime()
+            local last_ui = -1
+            local on_progress = function(written)
+                local now = socket.gettime()
+                if (last_ui < 0 or now - last_ui >= 0.5) and not toast.cancelled then
+                    last_ui = now
+                    toast:setProgress(written, nil)
+                    if cell then cell:setProgress(nil, kbpages.humanSize(written)) end
+                    UIManager:forceRePaint()
+                end
+                if UIManager.drainInput then UIManager:drainInput() end
+                if toast.cancelled then return false end
+            end
+            local path, filename = kbcloud.downloadBook(plugin, entry, { on_progress = on_progress })
+            toast:close()
+            if cell then cell:clearProgress() end
+            if not path then
+                if filename == "cancelled" then
+                    UIManager:show(InfoMessage:new{ text = _("已取消下载"), timeout = 3 })
+                else
+                    show_error(filename, _("下载失败"))
+                end
+                return
+            end
+            entry.local_path = path
+            entry.filename = filename or entry.filename
+            entry.is_local = true
+            entry.meta_text = cloud_entry_meta_text(entry)
+            if cell then cell:updateMeta() end
+            kbpages.openLocalFile(plugin, path, { chapter_context = build_cloud_context(entry) })
+        end,
+    }
+    kbpages._dev_last_cloud_confirm = confirm_dlg
+    UIManager:show(confirm_dlg)
+end
+
+local function show_cloud_summary(entry)
+    local lines = {}
+    lines[#lines + 1] = _("书名：") .. entry.title
+    lines[#lines + 1] = _("作者：") .. (entry.author ~= "" and entry.author or _("未知作者"))
+    lines[#lines + 1] = _("格式：") .. (entry.ext or "")
+    if entry.size and entry.size > 0 then
+        lines[#lines + 1] = _("大小：") .. kbpages.humanSize(entry.size)
+    end
+    if entry.updated_at then
+        lines[#lines + 1] = _("更新时间：") .. os.date("%Y-%m-%d %H:%M", entry.updated_at)
+    end
+    lines[#lines + 1] = _("状态：") .. (entry.is_local and _("已在本机") or _("未下载"))
+    if entry.meta_missing then
+        lines[#lines + 1] = _("说明：") .. _("元数据缺失，信息以云端文件名为准")
+    end
+    UIManager:show(TextViewer:new{
+        title = _("云端导入"),
+        text = table.concat(lines, "\n"),
+        width = Screen:getWidth(),
+        height = Screen:getHeight(),
+        title_face = Font:getFace("cfont", 18),
+        text_face = Font:getFace("cfont", 15),
+    })
+end
+
+showCloudImport = function(plugin, opts)
+    opts = opts or {}
+    NetworkMgr:runWhenConnected(function()
+        local root_url = kbwebdav.getRootUrl()
+        if not root_url or root_url == "" then
+            show_error(_("请先在设置中配置 WebDAV 根 URL"))
+            return
+        end
+        local busy = show_busy(_("正在读取云端导入目录…"))
+        local items, err, code = kbcloud.listRemoteBooks()
+        close_busy(busy)
+        if not items then
+            local msg = err or _("无法读取云端导入目录")
+            if code == 401 or code == 403 then
+                msg = _("认证失败：请检查 WebDAV 用户名或密码")
+            end
+            show_error(msg, _("云端导入失败"))
+            return
+        end
+        local local_map = kbcloud.scanLocalHashes(false)
+        local entries = {}
+        for _, it in ipairs(items) do
+            local local_path = local_map[it.doc_hash]
+            local exists = local_path and kbpages.isValidLocalFile(local_path)
+            if not exists then local_path = nil end
+            entries[#entries + 1] = {
+                kind = "cloud_book",
+                text = it.title,
+                title = it.title,
+                author = it.author,
+                filename = it.filename,
+                format = it.ext,
+                ext = it.ext,
+                size = it.size,
+                mtime = it.updated_at,
+                updated_at = it.updated_at,
+                doc_hash = it.doc_hash,
+                url = it.url,
+                local_path = local_path,
+                is_local = exists,
+                meta_missing = it.meta_missing and true or false,
+                meta_text = cloud_entry_meta_text({
+                    author = it.author, size = it.size, updated_at = it.updated_at,
+                    is_local = exists, meta_missing = it.meta_missing,
+                }),
+            }
+        end
+        if #entries == 0 then
+            UIManager:show(InfoMessage:new{
+                text = _("云端还没有导入的书（先把书导入 Android 端并开启云同步）"),
+                timeout = 4,
+            })
+            return
+        end
+        local grid
+        local function reopen()
+            if grid and not grid._closing then
+                forget(grid)
+                UIManager:close(grid)
+            end
+            showCloudImport(plugin, { initial_scroll = opts.initial_scroll })
+        end
+        grid = KbGrid:new{
+            title = _("云端导入"),
+            subtitle = T(_("云端 · %1 本"), #entries),
+            item_table = entries,
+            view_mode = kbsettings.getViewMode(),
+            view_text = kbpages.view_label(),
+            view_cb = function()
+                kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
+                reopen()
+            end,
+            meta_text_cb = function(e) return e.meta_text or "" end,
+            item_select_cb = function(g, entry) open_cloud_book(plugin, g, entry) end,
+            item_hold_cb = function(g, entry) show_cloud_summary(entry) end,
+            close_cb = function(g) forget(g) end,
+        }
+        remember(grid)
+        push_view({ kind = "cloud_import", widget = grid })
+        UIManager:show(grid)
+        kbpages._dev_last_grid = grid
+        if opts.initial_scroll and opts.initial_scroll > 0 then
+            UIManager:nextTick(function()
+                if not grid._closing and grid.scroll then
+                    grid.scroll:scrollToRatio(nil, opts.initial_scroll)
+                end
+            end)
+        end
+        if opts.on_shown then pcall(opts.on_shown, grid) end
+    end)
+end
+kbpages.showCloudImport = showCloudImport
 
 function kbpages.showHome(plugin, opts)
     opts = opts or {}
@@ -3133,6 +4970,38 @@ end
 -- 下载并打开
 ------------------------------------------------------------------------
 function kbpages.bookPath(series_title, book)
+    if book and book.webdav then
+        local root = kbsettings.getDownloadDir()
+        local dir = root
+        local rel = tostring(book.webdav_dir or ""):gsub("^/+", ""):gsub("/+$", "")
+        local depth = 0
+        for seg in rel:gmatch("[^/]+") do
+            depth = depth + 1
+            if depth <= 4 then
+                dir = dir .. "/" .. safe_component(seg, "WebDAV", 100)
+            end
+        end
+        local ext = tostring(book.ext or book.format or "epub"):lower():gsub("[^%w]", "")
+        if ext == "" then ext = "epub" end
+        local raw = book.filename
+        if not raw or raw == "" then
+            raw = (book.title or book.text or "book") .. "." .. ext
+        end
+        local fname = kbdownload.sanitizeFilename(raw, ext)
+        if fname:match("%.part$") or fname:match("%.tmp$") then fname = fname .. "_" end
+        return dir, dir .. "/" .. fname
+    end
+    if book and book.generic_opds then
+        local dir = kbpages.seriesDir(series_title)
+        local ext = tostring(book.ext or book.format or "epub"):lower():gsub("[^%w]", "")
+        if ext == "" then ext = "epub" end
+        local raw = book.filename
+        if not raw or raw == "" then
+            raw = (book.title or book.text or "book") .. "." .. ext
+        end
+        local fname = kbdownload.sanitizeFilename(raw, ext)
+        return dir, dir .. "/" .. fname
+    end
     local root = kbsettings.getDownloadDir()
     local safe_series = safe_component(series_title, "Kavita", 100)
     local fname = book and book.filename
@@ -3153,6 +5022,9 @@ end
 
 function kbpages.downloadAndOpen(plugin, series_title, book, opts)
     opts = opts or {}
+    if book and (book.generic_opds or book.webdav) and kbpages.downloadGenericBook then
+        return kbpages.downloadGenericBook(plugin, series_title, book, opts)
+    end
     local dir, path = kbpages.bookPath(series_title, book)
 
     if util.pathExists(path) and not opts.force then
@@ -3276,6 +5148,11 @@ function kbpages.openLocalFile(plugin, path, opts)
             book = ctx.book,
             label = ctx.label or chapter_display_title(ctx.series_title, ctx.book.text),
             path = path,
+            generic_opds = ctx.generic_opds and true or nil,
+            feed_url = ctx.feed_url,
+            feed_title = ctx.feed_title,
+            webdav = ctx.webdav and true or nil,
+            webdav_dir = ctx.webdav_dir,
         }
         persist_reading_session()
     else
@@ -3420,6 +5297,45 @@ function kbpages.devAuto(plugin, action)
                 end
             end
             next_step(1.0)
+            return
+        elseif kind == "webdavhome" then
+            showWebdavHome(plugin, {})
+            next_step(1.6)
+            return
+        elseif kind == "cloudhome" then
+            kbpages.closeAll()
+            showCloudImport(plugin, {})
+            next_step(1.6)
+            return
+        elseif kind == "cloudtap" then
+            local g = kbpages._dev_last_grid
+            local n = tonumber(arg) or 1
+            if g and g.items and g.items[n] and g.item_select_cb then
+                g.item_select_cb(g, g.items[n])
+            end
+            next_step(1.6)
+            return
+        elseif kind == "cloudok" then
+            local dlg = kbpages._dev_last_cloud_confirm
+            if dlg then
+                if dlg.ok_callback then dlg.ok_callback() end
+                if not dlg._closing then UIManager:close(dlg) end
+            end
+            next_step(1.6)
+            return
+        elseif kind == "cloudstate" then
+            local g = kbpages._dev_last_grid
+            local total, local_n = 0, 0
+            local names = {}
+            if g and g.items then
+                for _, it in ipairs(g.items) do
+                    total = total + 1
+                    if it.is_local then local_n = local_n + 1 end
+                    names[#names + 1] = tostring(it.title) .. "[" .. tostring(it.doc_hash and it.doc_hash:sub(1, 8) or "?") .. "]"
+                end
+            end
+            logger.info("KavitaBooks: devAuto cloudstate", "total=" .. total, "local=" .. local_n, table.concat(names, ", "))
+            next_step(0.3)
             return
         elseif kind == "apitest" then
             -- 移到 NetworkMgr 之外也可直接测（已联网时）
@@ -3713,7 +5629,7 @@ function kbpages.devAuto(plugin, action)
             return
         elseif kind == "updateurl" then
             kbsettings.setUpdateUrl(arg)
-            logger.info("KavitaBooks: devAuto updateurl", arg == "" and "(default)" or arg)
+            logger.info("KavitaBooks: devAuto updateurl", arg == "" and "(default)" or KBClient.sanitizeUrl(arg))
             next_step(0.5)
             return
         elseif kind == "updatefetch" then
@@ -4019,6 +5935,130 @@ function kbpages.devAuto(plugin, action)
                 sid = sid or arg
                 plugin._dev_list_page = spage and tonumber(spage) or nil
                 kbpages.openSeries(plugin, { id = tonumber(sid), href = kbopds.series_url(tonumber(sid)), text = "DevSeries" .. sid })
+            elseif kind == "opdshome" then
+                kbpages.closeAll()
+                kbpages.showGenericHome(plugin)
+            elseif kind == "wdhome" then
+                kbpages.closeAll()
+                showWebdavHome(plugin)
+            elseif kind == "wdsyncnow" then
+                local res, err = kbwebdavsync.pushCurrent(plugin, { force = true })
+                logger.info("KavitaBooks: devAuto wdsyncnow",
+                    res and tostring(res.status) or "nil",
+                    "puts=" .. tostring(res and res.put_attempts or -1),
+                    "err=" .. tostring(err or ""))
+                next_step(1.2)
+                return
+            elseif kind == "wdsyncstate" then
+                local st = kbwebdavsync.debugState()
+                logger.info("KavitaBooks: devAuto wdsyncstate",
+                    "enabled=" .. tostring(st.enabled),
+                    "inflight=" .. tostring(st.inflight),
+                    "applying=" .. tostring(st.applying),
+                    "pull_done=" .. tostring(st.pull_done),
+                    "queued=" .. tostring(st.queued),
+                    "doc=" .. tostring(st.doc_hash and st.doc_hash:sub(1, 8) or ""))
+                next_step(0.6)
+                return
+            elseif kind == "wdstate" then
+                local g = kbpages._dev_last_grid
+                if g then
+                    local st = g.status_label
+                    local stext = type(st) == "table" and (st.text or "") or tostring(st or "")
+                    logger.info("KavitaBooks: devAuto wdstate",
+                        "title=" .. tostring(g.title),
+                        "subtitle=" .. tostring(g.subtitle),
+                        "items=" .. tostring(#(g.items or {})),
+                        "cells=" .. tostring(#(g.cells or {})),
+                        "status=" .. tostring(stext):gsub("\n", " "),
+                        "load_failed=" .. tostring(g._load_failed == true))
+                    local samples = {}
+                    local count = 0
+                    for cell_i, c in ipairs(g.cells or {}) do
+                        local e = c.entry
+                        if e and e.kind ~= "header" and e.kind ~= "custom" and count < 8 then
+                            count = count + 1
+                            samples[#samples + 1] = tostring(e.kind) .. ":" .. tostring(e.text or e.title)
+                                .. ":" .. tostring(e.meta_text or "")
+                                .. (e.webdav and ":webdav" or "")
+                        end
+                    end
+                    logger.info("KavitaBooks: devAuto wdstate samples", table.concat(samples, " | "))
+                end
+                next_step(0.8)
+                return
+            elseif kind == "gtap" then
+                local g = kbpages._dev_last_grid
+                if g and not g._closing then
+                    local cell
+                    if arg:match("^%d+$") then
+                        cell = g.cells[tonumber(arg)]
+                    else
+                        local kk, sub = arg:match("^(%a+):(.*)$")
+                        if kk then
+                            for _, c in ipairs(g.cells or {}) do
+                                local e = c.entry
+                                if e and e.kind == kk then
+                                    local label = tostring(e.text or e.title or "")
+                                    if sub == "" or label:find(sub, 1, true) then
+                                        cell = c
+                                        break
+                                    end
+                                end
+                            end
+                        end
+                    end
+                    if cell and cell.onTapSelect then
+                        logger.info("KavitaBooks: devAuto gtap", tostring(cell.entry and (cell.entry.text or cell.entry.title)),
+                            "kind=" .. tostring(cell.entry and cell.entry.kind))
+                        cell:onTapSelect()
+                    else
+                        logger.info("KavitaBooks: devAuto gtap missing", arg)
+                    end
+                end
+                next_step(1.8)
+                return
+            elseif kind == "gstate" then
+                local g = kbpages._dev_last_grid
+                if g then
+                    local seen, dup, ncells, nbooks, nnav = {}, 0, 0, 0, 0
+                    for _, c in ipairs(g.cells or {}) do
+                        if c.entry and not c.is_header then
+                            local e = c.entry
+                            ncells = ncells + 1
+                            if e.kind == "book" then nbooks = nbooks + 1 elseif e.kind == "nav" then nnav = nnav + 1 end
+                            local k = e.key or e.id or e.download_url or e.text
+                            if k then
+                                if seen[k] then dup = dup + 1 else seen[k] = true end
+                            end
+                        end
+                    end
+                    local doc = plugin.ui and plugin.ui.document
+                    local st = g.status_label
+                    local stext = type(st) == "table" and (st.text or "") or tostring(st or "")
+                    logger.info("KavitaBooks: devAuto gstate",
+                        "title=" .. tostring(g.title),
+                        "items=" .. tostring(#(g.items or {})),
+                        "cells=" .. tostring(ncells),
+                        "books=" .. tostring(nbooks),
+                        "navs=" .. tostring(nnav),
+                        "dup=" .. tostring(dup),
+                        "has_more=" .. tostring(g.has_more == true),
+                        "load_failed=" .. tostring(g._load_failed == true),
+                        "status=" .. tostring(stext):gsub("\n", " "),
+                        "doc=" .. tostring(doc ~= nil),
+                        "docfile=" .. tostring(doc and doc.file and doc.file:match("([^/]+)$") or ""))
+                    local covers, covered_books = 0, 0
+                    for _, c in ipairs(g.cells or {}) do
+                        if c.entry and c.entry.kind == "book" and c.entry.cover_url then
+                            covered_books = covered_books + 1
+                            if c.cover_loaded or c.cover_bb then covers = covers + 1 end
+                        end
+                    end
+                    logger.info("KavitaBooks: devAuto gstate covers", "covered=" .. tostring(covers) .. "/" .. tostring(covered_books))
+                end
+                next_step(0.8)
+                return
             elseif kind == "home" then
                 kbpages.showHome(plugin)
             elseif kind == "apitest" then

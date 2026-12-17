@@ -27,7 +27,7 @@ local kbsettings = require("kbsettings")
 
 local kbupdate = {}
 
-kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json"
+kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-plugin/koreader/latest.json"
 
 local MAX_MANIFEST_BYTES = 512 * 1024
 local MAX_FILES = 100
@@ -198,7 +198,7 @@ local function fetch_text(target_url)
         if type(code) == "number" then
             msg = "HTTP " .. tostring(code) .. (status and (" " .. tostring(status)) or "")
         else
-            msg = socketutil.describe_error(code, block_timeout, total_timeout)
+            msg = KBClient.describe_error(code, block_timeout, total_timeout)
                 or tostring(status or code)
         end
         logger.info("KavitaBooks: update manifest HTTP error", code)

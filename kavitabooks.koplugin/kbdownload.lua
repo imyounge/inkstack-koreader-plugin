@@ -10,8 +10,16 @@ local logger = require("logger")
 
 local KBClient = require("kbclient")
 local KBCookieJar = require("kbcookie")
+local kbgopds = require("kbgopds")
+local kbwebdav = require("kbwebdav")
+local kbsettings = require("kbsettings")
 
 local kbdownload = {}
+
+-- 书籍下载宽松响应上限：2 GB（异常/恶意服务端无限流式回包时中止并清理 .part）
+local MAX_BOOK_BYTES = 2 * 1024 * 1024 * 1024
+-- 测试钩子：暴露上限常量，单测可临时调小验证超限中止
+kbdownload.MAX_BOOK_BYTES = MAX_BOOK_BYTES
 
 local client
 local function getClient()
@@ -90,11 +98,12 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
 
     -- 漫画 PDF 常有几百 MB，总超时放宽到 6 小时；单次阻塞 30 秒
     local block_timeout, total_timeout = socketutil:set_timeout(30, 6 * 3600)
-    logger.info("KavitaBooks: download start", dest_path)
+    logger.info("KavitaBooks: download start", dest_path, KBClient.sanitizeUrl(remote_url))
     local written = 0
     local last_report = 0
     local last_time = 0
     local cancelled = false
+    local too_large = false
     local sink = function(chunk, err)
         if cancelled then
             return nil, "cancelled"
@@ -105,6 +114,10 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
                 return nil, werr or "write failed"
             end
             written = written + #chunk
+            if written > kbdownload.MAX_BOOK_BYTES then
+                too_large = true
+                return nil, "response too large"
+            end
             if on_progress then
                 local now = socket.gettime and socket.gettime() or os.time()
                 if written - last_report >= 131072 or (now - last_time) >= 0.2 then
@@ -151,7 +164,7 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
         status = nil
     end
 
-    if ok and code == 200 and not cancelled then
+    if ok and code == 200 and not cancelled and not too_large then
         local ext = dest_path:match("%.([^./]+)$")
         local valid, why = kbdownload.is_valid_file(tmp, ext)
         if not valid then
@@ -176,12 +189,16 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
     end
 
     util.removeFile(tmp)
+    if too_large then
+        logger.warn("KavitaBooks: download too large", dest_path, written)
+        return nil, "下载文件过大（超过 2 GB）"
+    end
     if cancelled then
         logger.info("KavitaBooks: download cancelled", dest_path)
         return nil, "cancelled"
     end
     if ok then
-        local err = socketutil.describe_error(code, block_timeout, total_timeout)
+        local err = KBClient.describe_error(code, block_timeout, total_timeout)
             or (type(code) == "number" and ("HTTP " .. tostring(code)))
             or tostring(code)
         if status then
@@ -191,6 +208,291 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
         return nil, err
     else
         logger.warn("KavitaBooks: download pcall error", code)
+        return nil, tostring(code)
+    end
+end
+
+------------------------------------------------------------------------
+-- 通用 OPDS：Content-Disposition 文件名解析 + 流式下载后命名（FR-18）
+-- 优先级：filename*（RFC 5987 UTF-8）→ filename= → 回退 title + 按 link type 推断扩展名
+------------------------------------------------------------------------
+
+local function percent_decode(s)
+    return (s:gsub("%%(%x%x)", function(hex)
+        return string.char(tonumber(hex, 16))
+    end))
+end
+
+local function latin1_to_utf8(s)
+    return (s:gsub("[\128-\255]", function(c)
+        local b = string.byte(c)
+        return string.char(0xC0 + math.floor(b / 64), 0x80 + b % 64)
+    end))
+end
+
+local function decode_ext_value(raw)
+    if type(raw) ~= "string" then return nil end
+    local q1 = raw:find("'", 1, true)
+    local q2 = q1 and raw:find("'", q1 + 1, true)
+    if not q1 or not q2 then return nil end
+    local charset = raw:sub(1, q1 - 1):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    local encoded = raw:sub(q2 + 1)
+    local decoded = percent_decode(encoded)
+    if charset == "" or charset == "utf-8" or charset == "utf8" then
+        return decoded
+    elseif charset == "iso-8859-1" or charset == "latin1" or charset == "iso8859-1" then
+        return latin1_to_utf8(decoded)
+    end
+    return nil
+end
+
+-- 解析 Content-Disposition，返回文件名或 nil
+function kbdownload.parseContentDisposition(header)
+    if type(header) ~= "string" or header == "" then return nil end
+    local semi = header:find(";", 1, true)
+    if not semi then return nil end
+    local params = header:sub(semi + 1)
+    local plain, star
+    local pos = 1
+    while pos <= #params do
+        local ks, ke, key = params:find("([%w_%-%*]+)%s*=", pos)
+        if not ks then break end
+        local vstart = ke + 1
+        while params:sub(vstart, vstart) == " " or params:sub(vstart, vstart) == "\t" do
+            vstart = vstart + 1
+        end
+        local value
+        local c = params:sub(vstart, vstart)
+        if c == '"' then
+            local i = vstart + 1
+            local buf = {}
+            while i <= #params do
+                local ch = params:sub(i, i)
+                if ch == "\\" and i < #params then
+                    buf[#buf + 1] = params:sub(i + 1, i + 1)
+                    i = i + 2
+                elseif ch == '"' then
+                    break
+                else
+                    buf[#buf + 1] = ch
+                    i = i + 1
+                end
+            end
+            value = table.concat(buf)
+            pos = i + 1
+        else
+            local next_semi = params:find(";", vstart, true) or (#params + 1)
+            value = params:sub(vstart, next_semi - 1):gsub("%s+$", "")
+            pos = next_semi + 1
+        end
+        local lkey = key:lower()
+        if lkey == "filename*" then
+            local decoded = decode_ext_value(value)
+            if decoded and decoded ~= "" then star = decoded end
+        elseif lkey == "filename" and plain == nil then
+            local v = value:gsub("^%s+", ""):gsub("%s+$", "")
+            if v ~= "" then plain = v end
+        end
+    end
+    if star and star ~= "" then return star end
+    if plain and plain ~= "" then return plain end
+    return nil
+end
+
+local function truncate_utf8(name, max_bytes)
+    if #name <= max_bytes then return name end
+    local ext = name:match("(%.[^.]*)$") or ""
+    if #ext > 10 or ext:find("[^%w%+%-%.]") then ext = "" end
+    local base = ext ~= "" and name:sub(1, #name - #ext) or name
+    local limit = max_bytes - #ext
+    local i, cut = 1, 0
+    while i <= #base do
+        local b = base:byte(i)
+        local len = 1
+        if b >= 0xF0 then len = 4
+        elseif b >= 0xE0 then len = 3
+        elseif b >= 0xC0 then len = 2 end
+        if i + len - 1 > limit then break end
+        cut = i + len - 1
+        i = i + len
+    end
+    return base:sub(1, cut) .. ext
+end
+
+-- 清洗文件名：去掉路径分隔符与控制字符，保留中文/空格/特殊字符，确保带正确扩展名
+function kbdownload.sanitizeFilename(raw, fallback_ext)
+    local name = tostring(raw or "")
+    name = name:gsub("[%z\1-\31\127]", "")
+    name = name:gsub("[/\\]", "_")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    name = name:gsub("^%.+", "")
+    name = name:gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" or name == "." or name == ".." then name = "book" end
+    local ext = tostring(fallback_ext or ""):lower():gsub("[^%w]", "")
+    if ext ~= "" then
+        local lower = name:lower()
+        if not lower:match("%." .. ext .. "$") then
+            local base, suf = name:match("^(.*)(%.[^%.]+)$")
+            if base and suf and #suf <= 8 and not suf:find("[^%w%+%-%._]") then
+                name = base .. "." .. ext
+            else
+                name = name .. "." .. ext
+            end
+        end
+    end
+    return truncate_utf8(name, 180)
+end
+
+local function responseHeader(headers, name)
+    if type(headers) ~= "table" then return nil end
+    local want = name:lower()
+    for k, v in pairs(headers) do
+        if tostring(k):lower() == want then return v end
+    end
+    return nil
+end
+
+-- 通用 OPDS 下载：先流式写入临时 .part，再按 Content-Disposition / fallback_title 命名
+-- 返回 dest_path, filename, response_headers；失败返回 nil, err
+function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_progress)
+    if not remote_url or remote_url == "" then
+        return nil, "下载地址为空"
+    end
+    if not dir_path or dir_path == "" then
+        return nil, "下载目录为空"
+    end
+    ext = tostring(ext or ""):lower()
+    util.makePath(dir_path)
+    local rand = tostring(math.random(100000, 999999))
+    local tmp = dir_path .. "/.kbdl_" .. tostring(os.time()) .. "_" .. rand .. ".part"
+    local f, ferr = io.open(tmp, "wb")
+    if not f then
+        return nil, "无法写入文件：" .. tostring(ferr)
+    end
+    local block_timeout, total_timeout = socketutil:set_timeout(30, 6 * 3600)
+    local source_type = kbsettings.getBookSourceType and kbsettings.getBookSourceType() or "kavita"
+    logger.info("KavitaBooks: remote download start", source_type, KBClient.sanitizeUrl(remote_url))
+    local written = 0
+    local last_report = 0
+    local last_time = 0
+    local cancelled = false
+    local too_large = false
+    local write_err
+    local sink = function(chunk, err)
+        if cancelled then return nil, "cancelled" end
+        if chunk then
+            local wok, werr = f:write(chunk)
+            if not wok then
+                write_err = werr or "write failed"
+                return nil, write_err
+            end
+            written = written + #chunk
+            if written > kbdownload.MAX_BOOK_BYTES then
+                too_large = true
+                return nil, "response too large"
+            end
+            if on_progress then
+                local now = socket.gettime and socket.gettime() or os.time()
+                if written - last_report >= 131072 or (now - last_time) >= 0.2 then
+                    last_report = written
+                    last_time = now
+                    local okp, res = pcall(on_progress, written)
+                    if not okp then
+                        logger.warn("KavitaBooks: progress callback error", res)
+                    elseif res == false then
+                        cancelled = true
+                    end
+                end
+            end
+            if cancelled then return nil, "cancelled" end
+            return 1
+        end
+        return 1
+    end
+    local headers = { ["Accept-Encoding"] = "identity" }
+    if source_type == "opds" then
+        for k, v in pairs(kbgopds.authHeaders(remote_url)) do headers[k] = v end
+    elseif source_type == "webdav" then
+        for k, v in pairs(kbwebdav.authHeaders(remote_url)) do headers[k] = v end
+    end
+    local ok, code, resp_headers, status = pcall(getClient().request, getClient(), {
+        url = remote_url,
+        method = "GET",
+        headers = headers,
+        sink = sink,
+    })
+    socketutil:reset_timeout()
+    if ok and on_progress and written > 0 and not cancelled then
+        local okp, res = pcall(on_progress, written)
+        if okp and res == false then cancelled = true end
+    end
+    if f then
+        local fok, ferr2 = f:flush()
+        local cok, cerr = f:close()
+        f = nil
+        if not fok or not cok then
+            write_err = write_err or ferr2 or cerr or "close failed"
+            ok = false
+            code = write_err
+            status = nil
+        end
+    end
+    if write_err then
+        util.removeFile(tmp)
+        return nil, "写入文件失败：" .. tostring(write_err)
+    end
+    if too_large then
+        util.removeFile(tmp)
+        logger.warn("KavitaBooks: remote download too large", source_type, written)
+        return nil, "下载文件过大（超过 2 GB）"
+    end
+    if ok and code == 200 and not cancelled then
+        local valid, why = kbdownload.is_valid_file(tmp, ext)
+        if not valid then
+            logger.warn("KavitaBooks: download invalid after transfer", why, written)
+            util.removeFile(tmp)
+            return nil, "下载文件不完整（" .. tostring(why or "invalid") .. "）"
+        end
+        local header_name = kbdownload.parseContentDisposition(responseHeader(resp_headers, "content-disposition"))
+        local fallback = fallback_title
+        if not fallback or fallback == "" then fallback = "book" end
+        local filename = kbdownload.sanitizeFilename(header_name or fallback, ext)
+        local dest_path = dir_path .. "/" .. filename
+        local renamed, rerr = os.rename(tmp, dest_path)
+        if not renamed then
+            if util.pathExists(dest_path) then
+                os.remove(dest_path)
+                renamed, rerr = os.rename(tmp, dest_path)
+            end
+        end
+        if renamed then
+            logger.info("KavitaBooks: remote download saved", filename)
+            return dest_path, filename, resp_headers
+        end
+        util.removeFile(tmp)
+        return nil, "保存文件失败：" .. tostring(rerr)
+    end
+    util.removeFile(tmp)
+    if cancelled then
+        logger.info("KavitaBooks: remote download cancelled")
+        return nil, "cancelled"
+    end
+    if ok then
+        if code == 401 then
+            local label = source_type == "webdav" and "WebDAV" or "OPDS"
+            return nil, label .. " 认证失败：请检查用户名和密码（HTTP 401）"
+        elseif code == 403 then
+            local label = source_type == "webdav" and "WebDAV" or "OPDS"
+            return nil, label .. " 无权限下载：请检查账号权限（HTTP 403）"
+        end
+        local err = KBClient.describe_error(code, block_timeout, total_timeout)
+            or (type(code) == "number" and ("HTTP " .. tostring(code)))
+            or tostring(code)
+        if status then err = tostring(err) .. " " .. tostring(status) end
+        logger.warn("KavitaBooks: remote download failed", source_type, code, status)
+        return nil, err
+    else
+        logger.warn("KavitaBooks: remote download pcall error", code)
         return nil, tostring(code)
     end
 end

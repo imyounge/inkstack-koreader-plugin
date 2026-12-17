@@ -13,6 +13,7 @@ local logger = require("logger")
 
 local KBClient = require("kbclient")
 local KBCookieJar = require("kbcookie")
+local kbgopds = require("kbgopds")
 local kbsettings = require("kbsettings")
 
 local kbcover = {}
@@ -35,6 +36,15 @@ end
 
 function kbcover.keyFor(url)
     if type(url) ~= "string" then return nil end
+    -- 通用 OPDS：缓存键按去 query 的 URL 哈希，不含认证参数与时间戳 query
+    if kbsettings.getBookSourceType and kbsettings.getBookSourceType() == "opds" then
+        local base = url:gsub("[?#].*$", "")
+        local h = 5381
+        for i = 1, #base do
+            h = (h * 33 + base:byte(i)) % 2147483647
+        end
+        return "gopds_url_" .. h
+    end
     local id = url:match("[?&]seriesId=(%d+)")
     if id then return "series_" .. id end
     id = url:match("[?&]chapterId=(%d+)")
@@ -51,6 +61,10 @@ function kbcover.keyFor(url)
 end
 
 local COVER_EXTS = { "jpg", "png", "gif", "webp" }
+-- 封面响应硬上限：20 MB（图片应远小于此；异常/恶意服务端无限回包时中断并清理 .tmp）
+local MAX_COVER_BYTES = 20 * 1024 * 1024
+-- 测试钩子：暴露上限常量，单测可临时调小验证超限中止
+kbcover.MAX_COVER_BYTES = MAX_COVER_BYTES
 
 -- 严格同源判断（scheme + host + port 全等），用于决定是否附带 x-api-key 请求头；
 -- 不能用字符串前缀匹配：https://server.evil.com/... 也会以 https://server 开头。
@@ -113,6 +127,8 @@ function kbcover.download(url)
     local f, ferr = io.open(tmp, "wb")
     if not f then return nil, "无法写入封面缓存目录：" .. tostring(ferr) end
     local write_err
+    local written = 0
+    local too_large = false
     local sink = function(chunk)
         if chunk then
             if not f then return nil, "closed" end
@@ -120,6 +136,11 @@ function kbcover.download(url)
             if not wok then
                 write_err = werr or "write failed"
                 return nil, write_err
+            end
+            written = written + #chunk
+            if written > kbcover.MAX_COVER_BYTES then
+                too_large = true
+                return nil, "cover response too large"
             end
             return 1
         end
@@ -134,11 +155,16 @@ function kbcover.download(url)
         return 1
     end
     local headers = { ["Accept-Encoding"] = "identity" }
-    local server = kbsettings.getServer()
-    local key = kbsettings.getApiKey()
-    if key ~= "" and server ~= "" and is_same_origin(url, server) then
-        -- 同源图片请求走请求头鉴权，不在 URL 里拼 apiKey；跨域链接绝不附带 Key
-        headers["x-api-key"] = key
+    if kbsettings.getBookSourceType and kbsettings.getBookSourceType() == "opds" then
+        -- 通用 OPDS：仅同源附带 Basic；绝不附带旧 Kavita API Key
+        for k, v in pairs(kbgopds.authHeaders(url)) do headers[k] = v end
+    else
+        local server = kbsettings.getServer()
+        local key = kbsettings.getApiKey()
+        if key ~= "" and server ~= "" and is_same_origin(url, server) then
+            -- 同源图片请求走请求头鉴权，不在 URL 里拼 apiKey；跨域链接绝不附带 Key
+            headers["x-api-key"] = key
+        end
     end
     local block_timeout, total_timeout = socketutil:set_timeout(10, 30)
     local ok, code, resp_headers, status = pcall(getClient().request, getClient(), {
@@ -153,6 +179,11 @@ function kbcover.download(url)
         util.removeFile(tmp)
         logger.dbg("KavitaBooks: cover write failed", write_err)
         return nil, write_err
+    end
+    if too_large then
+        util.removeFile(tmp)
+        logger.dbg("KavitaBooks: cover too large", written)
+        return nil, "封面响应过大（超过 20 MB）"
     end
     if ok and code == 200 then
         local ext = image_kind(tmp)
@@ -175,7 +206,7 @@ function kbcover.download(url)
     util.removeFile(tmp)
     local err
     if ok then
-        err = socketutil.describe_error(code, block_timeout, total_timeout) or status or tostring(code)
+        err = KBClient.describe_error(code, block_timeout, total_timeout) or status or tostring(code)
     else
         err = tostring(code)
     end

@@ -85,7 +85,7 @@ local function request(method, path, body)
         return nil, "服务器响应过大"
     end
     if code ~= 200 then
-        local msg = socketutil.describe_error(code, block_timeout, total_timeout)
+        local msg = KBClient.describe_error(code, block_timeout, total_timeout)
             or (type(code) == "number" and ("HTTP " .. tostring(code)))
             or tostring(status or code)
         if type(code) == "number" and status then
@@ -114,8 +114,11 @@ local function parse_total(resp_headers, fallback)
     return fallback
 end
 
--- 是否开启 API 增强（用户可在设置里关闭）
+-- 是否开启 API 增强（用户可在设置里关闭；仅 Kavita 书源启用 REST 探测）
 function kbapi.enabled()
+    if kbsettings.getBookSourceType and kbsettings.getBookSourceType() ~= "kavita" then
+        return false
+    end
     if kbsettings.getApiEnhanced and not kbsettings.getApiEnhanced() then
         return false
     end
@@ -162,24 +165,29 @@ function kbapi.ready()
 end
 
 -- 封面地址不带 apiKey：kbcover 下载时通过 x-api-key 请求头鉴权（缓存文件名也不含 key）
+-- id 必须为数值，非数值拒绝拼进 URL 路径，避免异常服务端返回的字符串注入路径段
 local function series_cover_url(id)
-    if kbsettings.getApiKey() == "" then return nil end
-    return string.format("%s/api/image/series-cover?seriesId=%s",
-        kbsettings.getServer(), tostring(id))
+    local num = tonumber(id)
+    if not num or kbsettings.getApiKey() == "" then return nil end
+    return string.format("%s/api/image/series-cover?seriesId=%d",
+        kbsettings.getServer(), num)
 end
 
 local function to_series_item(dto)
-    if type(dto) ~= "table" or not dto.id then return nil end
-    local name = dto.name or dto.localizedName or dto.sortName or ("#" .. tostring(dto.id))
+    if type(dto) ~= "table" then return nil end
+    local num_id = tonumber(dto.id)
+    if not num_id then return nil end
+    local num_lib = dto.libraryId ~= nil and tonumber(dto.libraryId) or nil
+    local name = dto.name or dto.localizedName or dto.sortName or ("#" .. tostring(num_id))
     local item = {
         kind = "series",
         source = "rest",
-        id = tostring(dto.id),
+        id = tostring(num_id),
         text = tostring(name),
         raw_title = tostring(name),
-        href = kbopds.series_url(dto.id),
-        cover = series_cover_url(dto.id),
-        library_id = dto.libraryId and tostring(dto.libraryId) or nil,
+        href = kbopds.series_url(num_id),
+        cover = series_cover_url(num_id),
+        library_id = num_lib and tostring(num_lib) or nil,
         created = dto.created,
         last_added = dto.lastChapterAdded,
         latest_read = dto.latestReadDate,
@@ -240,5 +248,8 @@ function kbapi.all_series(asc, page_size)
     end
     return out, total or #out
 end
+
+-- 测试钩子：暴露条目归一化函数（运行时不另用）
+kbapi._normalizeSeriesItem = to_series_item
 
 return kbapi
