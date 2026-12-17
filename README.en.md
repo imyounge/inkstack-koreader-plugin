@@ -6,7 +6,7 @@ Browse your Kavita library inside KOReader: cover grid / list views, search and 
 
 > **Project status**
 > - Unofficial project; not affiliated with Kavita or KOReader.
-> - Personal, experimental open-source project. The code and documentation were written largely with AI assistance and are provided "as is", without warranty of any kind and without any commitment to ongoing maintenance or issue support.
+> - Personal, experimental open-source project. The code and documentation were written largely with AI assistance and are provided "as is", without warranty of any kind; maintenance may be irregular.
 > - Please review the code before use, and use self-updates (downloading and replacing plugin files) at your own risk.
 
 ## Screenshots
