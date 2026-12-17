@@ -101,7 +101,7 @@ This repository serves `main`'s `/docs` directory as a GitHub Pages static site 
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. Commit and push to `main`, and push the matching version tag (for example `v1.4.4`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached; release notes default to the matching section in `CHANGELOG.md`.
+3. Commit and push to `main`, and push the matching version tag (for example `v1.4.4`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached; the in-app update notes in the manifest default to the matching section in `CHANGELOG.md`; the GitHub Release body is generated automatically by GitHub.
 4. In **Settings → Pages**, select **Deploy from a branch**, branch `main`, folder `/docs`.
 5. For a manual release, upload `docs/koreader/kavitabooks-koreader-plugin.zip` and `docs/koreader/latest.json` directly in GitHub Releases.
 

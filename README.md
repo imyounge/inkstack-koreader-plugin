@@ -101,7 +101,7 @@
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.4`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip；默认发布说明会从 `CHANGELOG.md` 中对应版本的小节读取。
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.4`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip；更新清单里的更新说明（插件内弹窗展示）会从 `CHANGELOG.md` 中对应版本的小节读取；GitHub Release 页面正文由 GitHub 自动生成。
 4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
 5. 如需手动发布，也可在 GitHub Releases 中直接上传 `docs/koreader/kavitabooks-koreader-plugin.zip` 和 `docs/koreader/latest.json`。
 
