@@ -260,7 +260,10 @@ local function validate_manifest(data)
         return nil, _("更新清单缺少主程序")
     end
     local notes = data.notes or ""
-    if #notes > 2000 then notes = notes:sub(1, 2000) end
+    local note_chars = util.splitToChars(notes)
+    if #note_chars > 2000 then
+        notes = table.concat(note_chars, "", 1, 2000)
+    end
     return {
         schema = 1,
         version = data.version,
@@ -377,10 +380,22 @@ local function apply_staged(plugin_dir, work_dir, files)
         if not content or #content == 0 then return end
         local icons_dir = DataStorage:getDataDir() .. "/icons"
         if lfs.attributes(icons_dir, "mode") ~= "directory" then lfs.mkdir(icons_dir) end
-        local dst = io.open(icons_dir .. "/kavita_bookshelf.svg", "wb")
+        local dst_path = icons_dir .. "/kavita_bookshelf.svg"
+        local tmp_path = dst_path .. ".tmp"
+        local dst = io.open(tmp_path, "wb")
         if dst then
-            dst:write(content)
+            local wok = dst:write(content)
             dst:close()
+            if wok then
+                local renamed = os.rename(tmp_path, dst_path)
+                if not renamed then
+                    os.remove(dst_path)
+                    renamed = os.rename(tmp_path, dst_path)
+                end
+                if not renamed then util.removeFile(tmp_path) end
+            else
+                util.removeFile(tmp_path)
+            end
         end
     end)
     return true
@@ -393,6 +408,12 @@ function kbupdate.install(manifest, manifest_url, opts)
     if type(manifest) ~= "table" or type(manifest.files) ~= "table" then
         return nil, _("更新清单无效")
     end
+    -- 防御性再校验：即使调用方传入未经 check() 处理的清单，也拒绝非法路径/大小/哈希
+    local clean, verr = validate_manifest(manifest)
+    if not clean then
+        return nil, verr or _("更新清单无效")
+    end
+    manifest = clean
     if not is_allowed_url(manifest_url) then
         return nil, _("更新地址必须使用 HTTPS")
     end

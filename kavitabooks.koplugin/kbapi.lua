@@ -20,6 +20,8 @@ local kbsettings = require("kbsettings")
 
 local kbapi = {}
 
+local MAX_JSON_BYTES = 8 * 1024 * 1024
+
 local client
 local function getClient()
     if not client then
@@ -48,11 +50,23 @@ local function request(method, path, body)
         ["x-api-key"] = key,
     }
     local chunks = {}
+    local total = 0
+    local too_large = false
+    local sink = function(chunk)
+        if not chunk then return 1 end
+        total = total + #chunk
+        if total > MAX_JSON_BYTES then
+            too_large = true
+            return nil, "response too large"
+        end
+        chunks[#chunks + 1] = chunk
+        return 1
+    end
     local req = {
         url = server .. path,
         method = method,
         headers = headers,
-        sink = ltn12.sink.table(chunks),
+        sink = sink,
     }
     if body ~= nil then
         headers["Content-Type"] = "application/json"
@@ -65,6 +79,10 @@ local function request(method, path, body)
     if not ok then
         logger.warn("KavitaBooks: api request pcall error", method, path, tostring(code))
         return nil, tostring(code)
+    end
+    if too_large then
+        logger.warn("KavitaBooks: api response too large", path, total)
+        return nil, "服务器响应过大"
     end
     if code ~= 200 then
         local msg = socketutil.describe_error(code, block_timeout, total_timeout)

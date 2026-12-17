@@ -29,7 +29,7 @@ local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
-local PLUGIN_VERSION = "1.4.3"
+local PLUGIN_VERSION = "1.4.4"
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -50,13 +50,21 @@ local function installTabIcon(plugin_path)
             local old = existing:read("*a")
             existing:close()
             if old == content then return true end
-        elseif lfs.attributes(icons_dir, "mode") ~= "directory" then
-            lfs.mkdir(icons_dir)
         end
-        local dst = io.open(dst_path, "wb")
+        if lfs.attributes(icons_dir, "mode") ~= "directory" then lfs.mkdir(icons_dir) end
+        -- 先写临时文件再原子替换，避免更新/断电时留下半截 SVG
+        local tmp_path = dst_path .. ".tmp"
+        local dst = io.open(tmp_path, "wb")
         if not dst then return false end
-        dst:write(content)
+        local wok = dst:write(content)
         dst:close()
+        if not wok then util.removeFile(tmp_path); return false end
+        local renamed = os.rename(tmp_path, dst_path)
+        if not renamed then
+            os.remove(dst_path)
+            renamed = os.rename(tmp_path, dst_path)
+        end
+        if not renamed then util.removeFile(tmp_path); return false end
         return true
     end)
     return ok and res and true or false
@@ -242,6 +250,9 @@ local function validate_download_dir(dir)
             return _("下载目录需为绝对路径（以 / 开头）；留空则使用默认目录")
         end
         if dir == "/" then return _("下载目录不能是根目录 /") end
+        if not kbsettings.isValidDownloadDir(dir) then
+            return _("下载目录不能包含 . 或 .. 路径段")
+        end
     end
     return nil
 end
@@ -521,9 +532,10 @@ Kavita Books · KOReader 插件 v%1
 本地排序：智能排序会综合本地已下载文件、KOReader 阅读进度与最近阅读/添加时间；REST 可用时补充服务端阅读进度与时间。
 
 安全说明：
-• API Key 仅保存在本机 KOReader 的 settings/kavitabooks.lua，不会写入日志、封面缓存文件名或插件压缩包。
-• 封面与 API 请求不把 API Key 拼进日志；封面缓存使用不可逆哈希文件名。
-• 删除本地下载只删除本机文件，不会调用 Kavita 服务端的删除接口。
+• API Key 仅保存在本机 KOReader 的 settings/kavitabooks.lua（明文文件，请保护好设备），不会写入日志、封面缓存文件名或插件压缩包。
+• 请求 API 与封面时 API Key 仅通过请求头发送给配置的同一个 Kavita 服务器；带 Key 的请求不会跟随跨域/跨端口重定向，也不会降级到明文 HTTP。
+• 封面缓存文件名只使用 library / series / chapter ID 或不含 Key 的哈希，不包含 API Key。
+• 删除本地下载只删除本机文件及其阅读 sidecar（进度/书签），不会调用 Kavita 服务端的删除接口。
 • 清除封面缓存 / 清理临时文件只影响本机缓存，下次浏览会自动重新下载或生成。
 
 插件更新：
@@ -660,7 +672,10 @@ end
 function KavitaBooks:showUpdateResultDialog(res, on_back)
     local manifest = res.manifest
     local notes = manifest.notes ~= "" and manifest.notes or _("（无更新说明）")
-    if #notes > 220 then notes = notes:sub(1, 220) .. "…" end
+    local note_chars = util.splitToChars(notes)
+    if #note_chars > 220 then
+        notes = table.concat(note_chars, "", 1, 220) .. "…"
+    end
     local date_text = manifest.published_at ~= "" and manifest.published_at:gsub("T", " "):sub(1, 16) or ""
     local date_line = date_text ~= "" and T(_("发布时间：%1"), date_text) or ""
     local text = T(_("发现新版本 v%1（当前 v%2）\n\n%3\n更新包：%4 个文件，约 %5\n\n更新内容：\n%6\n\n更新完成后需要重启 KOReader 生效；设置与已下载书籍不受影响。"),

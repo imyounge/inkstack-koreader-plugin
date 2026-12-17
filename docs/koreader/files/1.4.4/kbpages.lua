@@ -747,6 +747,23 @@ local function safe_component(text, fallback, limit)
     return s
 end
 
+local function hasDotSegment(path)
+    for seg in tostring(path or ""):gmatch("[^/]+") do
+        if seg == "." or seg == ".." then return true end
+    end
+    return false
+end
+
+-- 真正的目录边界校验：拒绝 NUL、"." / ".." 路径段，并要求 path 严格位于 root 之下
+local function isPathInside(root, path)
+    if type(root) ~= "string" or type(path) ~= "string" then return false end
+    if root == "" or path == "" or root:sub(1, 1) ~= "/" or path:sub(1, 1) ~= "/" then return false end
+    if root:find("%z") or path:find("%z") then return false end
+    if hasDotSegment(root) or hasDotSegment(path) then return false end
+    local prefix = root:sub(-1) == "/" and root or (root .. "/")
+    return #path > #prefix and path:sub(1, #prefix) == prefix
+end
+
 function kbpages.seriesDir(title)
     local root = kbsettings.getDownloadDir()
     return root .. "/" .. safe_component(title, "Kavita", 100)
@@ -795,7 +812,7 @@ function kbpages.deleteLocalSeries(title)
     local dir = kbpages.seriesDir(title)
     local root = kbsettings.getDownloadDir()
     -- 双重边界校验：只允许删除下载根目录下一级的系列目录，绝不允许删到根目录或根目录之外
-    if root == "" or dir == root or dir:sub(1, #root + 1) ~= root .. "/" then return 0 end
+    if not isPathInside(root, dir) then return 0 end
     local rel = dir:sub(#root + 2)
     if rel == "" or rel:find("/", 1, true) then return 0 end
     if lfs.attributes(dir, "mode") ~= "directory" then return 0 end
@@ -892,24 +909,34 @@ function kbpages.downloadStats()
     return { files = files, bytes = bytes, temp = kbpages.countStaleTempFiles(), dir = root }
 end
 
--- 删除某本书对应的 KOReader sidecar 目录（<书名>.sdr，含阅读进度），清理下载时一并移除
-local function remove_sidecar_for(path)
+local function remove_dir_recursive(dir)
+    local ok, iter, state = pcall(lfs.dir, dir)
+    if not ok then return end
+    local names = {}
+    for name in iter, state do
+        if name ~= "." and name ~= ".." then names[#names + 1] = name end
+    end
+    for _, name in ipairs(names) do
+        local p = dir .. "/" .. name
+        local mode = lfs.attributes(p, "mode")
+        if mode == "directory" then
+            remove_dir_recursive(p)
+            lfs.rmdir(p)
+        elseif mode == "file" then
+            os.remove(p)
+        end
+    end
+    lfs.rmdir(dir)
+end
+
+-- 删除某本书对应的 KOReader sidecar 目录（<书名>.sdr，含阅读进度/书签/高亮），清理下载时一并移除
+local function remove_sidecar_for(path, root)
+    root = root or kbsettings.getDownloadDir()
     local base = path:gsub("%.[^%.%/]+$", "")
     local candidates = { base .. ".sdr", path .. ".sdr" }
     for _, sdir in ipairs(candidates) do
-        if lfs.attributes(sdir, "mode") == "directory" then
-            local sok, siter, sstate = pcall(lfs.dir, sdir)
-            if sok then
-                local names = {}
-                for name in siter, sstate do
-                    if name ~= "." and name ~= ".." then names[#names + 1] = name end
-                end
-                for _, name in ipairs(names) do
-                    local p = sdir .. "/" .. name
-                    if lfs.attributes(p, "mode") == "file" then os.remove(p) end
-                end
-            end
-            lfs.rmdir(sdir)
+        if isPathInside(root, sdir) and lfs.attributes(sdir, "mode") == "directory" then
+            remove_dir_recursive(sdir)
         end
     end
 end
@@ -919,10 +946,10 @@ end
 function kbpages.deleteLocalBook(path)
     if not path or path == "" then return false end
     local root = kbsettings.getDownloadDir()
-    if root == "" or path:sub(1, #root + 1) ~= root .. "/" then return false end
+    if not isPathInside(root, path) then return false end
     if lfs.attributes(path, "mode") ~= "file" then return false end
     if not os.remove(path) then return false end
-    remove_sidecar_for(path)
+    remove_sidecar_for(path, root)
     valid_cache[path] = nil
     local parent = util.splitFilePathName(path)
     if parent and parent ~= "" and parent ~= root then pcall(lfs.rmdir, parent) end
@@ -961,7 +988,7 @@ function kbpages.clearAllLocalDownloads()
         if os.remove(t.path) then
             removed = removed + 1
             bytes = bytes + (t.size or 0)
-            remove_sidecar_for(t.path)
+            remove_sidecar_for(t.path, root)
         end
     end
     for _, d in ipairs(dirs) do pcall(lfs.rmdir, d) end
@@ -3760,6 +3787,47 @@ function kbpages.devAuto(plugin, action)
             expect(not kbupdate.isAllowedUrl("http://example.com/latest.json"), "reject_http_remote")
             expect(kbupdate.isAllowedUrl("https://example.com/latest.json"), "allow_https")
             expect(kbupdate.isAllowedUrl("http://127.0.0.1:18766/latest.json"), "allow_loopback")
+            next_step(0.6)
+            return
+        elseif kind == "auditunittest" then
+            local function expect(cond, name)
+                logger.info("KavitaBooks: devAuto auditunittest", name, cond and "OK" or "FAIL")
+            end
+            expect(kbsettings.isValidDownloadDir("/mnt/us/kavita"), "dir_valid")
+            expect(not kbsettings.isValidDownloadDir("/"), "dir_reject_root")
+            expect(not kbsettings.isValidDownloadDir("relative/path"), "dir_reject_relative")
+            expect(not kbsettings.isValidDownloadDir("/mnt/us/../etc"), "dir_reject_dotdot")
+            expect(not kbsettings.isValidDownloadDir("/mnt/us/./kavita"), "dir_reject_dot")
+            expect(not kbsettings.isValidDownloadDir("/mnt/us/kavita\0x"), "dir_reject_nul")
+            local KBCookieJar = require("kbcookie")
+            local jar = KBCookieJar:new()
+            jar:store("https://a.example.com/x", {
+                ["Set-Cookie"] = {
+                    "sid=1; Domain=.example.com; Path=/",
+                    "sec=2; Secure; Path=/",
+                },
+            })
+            local same_hdr = jar:headerFor("https://a.example.com/x") or ""
+            expect(same_hdr:find("sid=1", 1, true) and same_hdr:find("sec=2", 1, true), "cookie_same_host")
+            expect(jar:headerFor("https://b.example.com/x") == nil, "cookie_domain_ignored")
+            local http_hdr = jar:headerFor("http://a.example.com/x") or ""
+            expect(http_hdr:find("sid=1", 1, true) and not http_hdr:find("sec=2", 1, true), "cookie_secure_only_https")
+            expect(kbcover.keyFor("https://x/api/image/series-cover?seriesId=5&apiKey=DUMMY") == "series_5", "cover_key_no_apikey")
+            local root = kbsettings.getDownloadDir()
+            expect(kbpages.seriesDir(".."):sub(1, #root + 1) == root .. "/", "series_dotdot_contained")
+            expect(not kbpages.deleteLocalBook(root .. "/../escape.epub"), "delete_reject_dotdot")
+            local test_dir = kbpages.seriesDir("AuditSecurityTest")
+            util.makePath(test_dir)
+            local book = test_dir .. "/book.epub"
+            local f = io.open(book, "wb"); if f then f:write("PK\5\6"); f:close() end
+            local sdr_meta = test_dir .. "/book.sdr/nested/meta.lua"
+            util.makePath(util.splitFilePathName(sdr_meta))
+            local mf = io.open(sdr_meta, "wb"); if mf then mf:write("x"); mf:close() end
+            local sdr2_file = test_dir .. "/book.epub.sdr/state.lua"
+            local f2 = io.open(sdr2_file, "wb"); if f2 then f2:write("x"); f2:close() end
+            local removed = kbpages.deleteLocalBook(book)
+            expect(removed == true, "delete_book_ok")
+            expect(lfs.attributes(test_dir, "mode") == nil, "delete_sidecar_recursive")
             next_step(0.6)
             return
         elseif kind == "returntoggle" then

@@ -4,7 +4,6 @@ Kavita 的 OPDS 字段是动态 XML（部分元素单值/数组不定），这�
 --]]--
 
 local logger = require("logger")
-local ltn12 = require("ltn12")
 local socketutil = require("socketutil")
 local util = require("util")
 
@@ -14,6 +13,8 @@ local KBParser = require("kbparser")
 local kbsettings = require("kbsettings")
 
 local kbopds = {}
+
+local MAX_FEED_BYTES = 16 * 1024 * 1024
 
 local client
 local function getClient()
@@ -43,21 +44,37 @@ function kbopds.fetch(url_str)
     if not url_str or url_str == "" then
         return nil, "地址为空"
     end
-    local sink = {}
+    local chunks = {}
+    local total = 0
+    local too_large = false
+    local sink = function(chunk)
+        if not chunk then return 1 end
+        total = total + #chunk
+        if total > MAX_FEED_BYTES then
+            too_large = true
+            return nil, "response too large"
+        end
+        chunks[#chunks + 1] = chunk
+        return 1
+    end
     local block_timeout, total_timeout = socketutil:set_timeout(socketutil.LARGE_BLOCK_TIMEOUT, socketutil.LARGE_TOTAL_TIMEOUT)
     local ok, code, headers, status = pcall(getClient().request, getClient(), {
         url = url_str,
         method = "GET",
         headers = { ["Accept-Encoding"] = "identity" },
-        sink = ltn12.sink.table(sink),
+        sink = sink,
     })
     socketutil:reset_timeout()
     if not ok then
         logger.warn("KavitaBooks: fetch pcall error:", code)
         return nil, tostring(code)
     end
+    if too_large then
+        logger.warn("KavitaBooks: feed response too large", total)
+        return nil, "服务器响应过大"
+    end
     if code == 200 then
-        return table.concat(sink)
+        return table.concat(chunks)
     end
     local msg = socketutil.describe_error(code, block_timeout, total_timeout)
         or (code and ("HTTP " .. tostring(code)))

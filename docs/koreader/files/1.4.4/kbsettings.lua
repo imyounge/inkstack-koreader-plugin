@@ -50,13 +50,24 @@ function kbsettings.setApiKey(key)
     get():flush()
 end
 
+-- 下载目录合法性：绝对路径、不能是根目录、不能包含 NUL 或 "." / ".." 路径段
+function kbsettings.isValidDownloadDir(dir)
+    if type(dir) ~= "string" or dir == "" then return false end
+    if dir:sub(1, 1) ~= "/" or dir == "/" then return false end
+    if dir:find("%z") then return false end
+    for seg in dir:gmatch("[^/]+") do
+        if seg == "." or seg == ".." then return false end
+    end
+    return true
+end
+
 function kbsettings.getDownloadDir()
     local default_dir = DataStorage:getDataDir() .. "/kavita"
     local d = trim(get():readSetting("download_dir"))
     if d == "" then return default_dir end
     d = d:gsub("/+$", "")
-    -- 手工写坏的 "/" 或仅由斜杠构成的值会变成空串：回退默认目录，绝不能把根目录当下载目录
-    if d == "" then return default_dir end
+    -- 空串、相对路径、根目录或含 .. 的路径都回退默认目录，避免删除/清理越界
+    if not kbsettings.isValidDownloadDir(d) then return default_dir end
     return d
 end
 

@@ -3,10 +3,6 @@ local url = require("socket.url")
 local KBCookieJar = {}
 KBCookieJar.__index = KBCookieJar
 
-local function domainMatches(host, domain)
-    return host == domain or host:sub(-#domain - 1) == "." .. domain
-end
-
 local function pathMatches(request_path, cookie_path)
     if request_path == cookie_path then return true end
     if request_path:sub(1, #cookie_path) ~= cookie_path then return false end
@@ -79,13 +75,8 @@ function KBCookieJar:store(response_url, headers)
                     for attribute in set_cookie:gmatch(";([^;]+)") do
                         local attribute_name, attribute_value = attribute:match("^%s*([^=;%s]+)%s*=?%s*(.-)%s*$")
                         attribute_name = attribute_name and attribute_name:lower()
-                        if attribute_name == "domain" and attribute_value ~= "" then
-                            local domain = attribute_value:lower():gsub("^%.", "")
-                            if domainMatches(host, domain) then
-                                cookie.domain = domain
-                                cookie.host_only = false
-                            end
-                        elseif attribute_name == "path" and attribute_value:sub(1, 1) == "/" then
+                        -- 忽略 Domain 属性：Cookie 始终只绑定到下发它的主机，避免跨子域/公共后缀泄漏
+                        if attribute_name == "path" and attribute_value:sub(1, 1) == "/" then
                             cookie.path = attribute_value
                         elseif attribute_name == "secure" then
                             cookie.secure = true
@@ -121,9 +112,9 @@ function KBCookieJar:headerFor(request_url)
         local cookie = self.cookies[index]
         if cookie.expires_at and cookie.expires_at <= os.time() then
             table.remove(self.cookies, index)
-        elseif (cookie.host_only and host == cookie.domain or not cookie.host_only and domainMatches(host, cookie.domain))
+        elseif host == cookie.domain
             and pathMatches(request_path, cookie.path)
-            and (not cookie.secure or parsed_url.scheme == "https") then
+            and (not cookie.secure or (parsed_url.scheme or ""):lower() == "https") then
             table.insert(matched, cookie)
         end
     end

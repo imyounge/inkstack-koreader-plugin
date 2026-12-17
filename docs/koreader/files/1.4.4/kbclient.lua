@@ -23,14 +23,58 @@ local function isIdempotentRequest(method)
     return method == nil or method == "GET" or method == "HEAD"
 end
 
+local function schemeOf(parsed)
+    return parsed and parsed.scheme and parsed.scheme:lower() or ""
+end
+
+local function hostOf(parsed)
+    return parsed and parsed.host and parsed.host:lower() or ""
+end
+
+local function portOf(parsed)
+    local port = parsed and tonumber(parsed.port)
+    if port then return port end
+    return default_ports[schemeOf(parsed)]
+end
+
 local function isSameOrigin(left, right)
-    return left.scheme == right.scheme
-        and left.host == right.host
-        and (left.port or default_ports[left.scheme]) == (right.port or default_ports[right.scheme])
+    local ls, rs = schemeOf(left), schemeOf(right)
+    return ls == rs
+        and hostOf(left) ~= "" and hostOf(left) == hostOf(right)
+        and portOf(left) == portOf(right)
 end
 
 local function isHttpsDowngrade(from_url, to_url)
-    return url.parse(from_url).scheme == "https" and url.parse(to_url).scheme == "http"
+    local from = url.parse(from_url)
+    local to = url.parse(to_url)
+    return schemeOf(from) == "https" and schemeOf(to) == "http"
+end
+
+-- 携带 API Key 的请求只允许安全的同主机重定向：
+-- 同协议同主机同端口，或同主机的 http→https 升级（默认 80→443 或显式同端口）。
+local function isSafeSensitiveRedirect(from_url, to_url)
+    local from = url.parse(from_url)
+    local to = url.parse(to_url)
+    if not from or not to then return false end
+    local from_scheme, to_scheme = schemeOf(from), schemeOf(to)
+    if (from_scheme ~= "http" and from_scheme ~= "https")
+        or (to_scheme ~= "http" and to_scheme ~= "https") then
+        return false
+    end
+    if from_scheme == "https" and to_scheme == "http" then return false end
+    local from_host, to_host = hostOf(from), hostOf(to)
+    if from_host == "" or from_host ~= to_host then return false end
+    local from_port, to_port = portOf(from), portOf(to)
+    if from_scheme == to_scheme then
+        return from_port == to_port
+    end
+    if from_scheme == "http" and to_scheme == "https" then
+        if from.port and to.port and tonumber(from.port) == tonumber(to.port) then
+            return true
+        end
+        return from_port == 80 and to_port == 443
+    end
+    return false
 end
 
 local function hasSensitiveKey(request_url, headers)
@@ -97,13 +141,9 @@ function KBClient:request(request)
         if isHttpsDowngrade(request_url, redirected_url) then
             return code, response_headers, status
         end
-        -- 带 API Key 的请求（OPDS / 图片 / x-api-key）只允许同主机重定向（例如 http→https 同主机升级）
-        if sensitive then
-            local from_host = request_origin.host
-            local to_host = url.parse(redirected_url).host
-            if from_host ~= to_host then
-                return code, response_headers, status
-            end
+        -- 带 API Key 的请求（OPDS / 图片 / x-api-key）只允许安全的同主机重定向
+        if sensitive and not isSafeSensitiveRedirect(request_url, redirected_url) then
+            return code, response_headers, status
         end
         request_url = redirected_url
     end

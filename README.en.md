@@ -13,11 +13,11 @@ Browse your Kavita library inside KOReader: cover grid / list views, search and 
 
 > Screenshots are from the real KOReader UI. Library content has been blurred for privacy, and the download folder in the settings screenshot uses the generic example path `/mnt/us/books/Kavita`.
 
-| Home (cover grid) | Home (list) | Bookshelf sorting |
+| Home (cover grid) | Home (list) | Reading statistics |
 | --- | --- | --- |
-| ![Home grid](docs/screenshots/home-grid.jpg) | ![Home list](docs/screenshots/home-list.jpg) | ![Bookshelf sorting](docs/screenshots/sort-menu.jpg) |
-| **Settings** | **End-of-chapter prompt** | **Plugin self-update** |
-| ![Settings](docs/screenshots/settings.jpg) | ![End-of-chapter prompt](docs/screenshots/chapter-prompt.jpg) | ![Plugin self-update](docs/screenshots/update-progress.jpg) |
+| ![Home grid](docs/screenshots/home-grid.jpg) | ![Home list](docs/screenshots/home-list.jpg) | ![Reading statistics](docs/screenshots/stats.jpg) |
+| **Bookshelf sorting** | **Settings** | **End-of-chapter prompt** |
+| ![Bookshelf sorting](docs/screenshots/sort-menu.jpg) | ![Settings](docs/screenshots/settings.jpg) | ![End-of-chapter prompt](docs/screenshots/chapter-prompt.jpg) |
 
 ## Features
 
@@ -59,9 +59,20 @@ On first launch, the plugin opens its settings page. Enter your Kavita server ad
 
   `https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json`
 
-- The update source must use HTTPS; update requests never include the Kavita API key or cookies. Advanced users can override the default address with `update_url` in KOReader's `kavitabooks.lua` settings file.
+- The update source must use HTTPS (HTTP is allowed only for loopback addresses in local tests); update requests never include the Kavita API key or cookies. Advanced users can override the default address with `update_url` in KOReader's `kavitabooks.lua` settings file.
 
 > Self-update downloads and replaces local plugin code. Only use an update source you trust, and make sure its HTTPS certificate is valid.
+
+## Security and Privacy
+
+- No telemetry, analytics, or bundled server address. Library data is never sent anywhere other than your configured Kavita server.
+- The API key is stored only in the local KOReader file `settings/kavitabooks.lua` (plain text — protect your device). It is sent only via the `x-api-key` header to the configured Kavita server and is never written to logs, URL query strings, cover cache filenames, or update requests.
+- Requests carrying the API key do not follow cross-origin, cross-port, or HTTPS→HTTP redirects. Cookies ignore the `Domain` attribute and remain host-bound to avoid cross-subdomain leakage. OPDS and REST responses are capped in size.
+- Cover cache filenames use only library / series / chapter IDs or key-free hashes; the cover cache can be cleared and rebuilt at any time.
+- Local deletion only removes files on this device and never calls a Kavita server delete API. Deletion enforces strict download-directory boundaries (rejecting `.` / `..` path segments) and recursively cleans up the book's KOReader `.sdr` sidecar (progress, bookmarks, highlights).
+- Self-update validates a file path allowlist, file sizes, and SHA-256 for every file before atomically replacing anything, with rollback on failure. Icons and plugin files are written via temp files first; failures and cancellations clean up temp files.
+- The release workflow pins GitHub Actions to commit SHAs, uses minimal permissions with `persist-credentials: false`, and tracks Actions updates with Dependabot. Release notes are read from the matching `CHANGELOG.md` section.
+- The public repository's working tree and full Git history have been scanned: no personal paths, internal IPs, real server domains, API keys, or other credentials. Screenshots come from the real KOReader UI with library content blurred, the settings path replaced by a generic example, and no EXIF metadata in exported images.
 
 ## Compatibility and Known Limitations
 
@@ -90,7 +101,7 @@ This repository serves `main`'s `/docs` directory as a GitHub Pages static site 
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. Commit and push to `main`, and push the matching version tag (for example `v1.4.2`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached.
+3. Commit and push to `main`, and push the matching version tag (for example `v1.4.4`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached; release notes default to the matching section in `CHANGELOG.md`.
 4. In **Settings → Pages**, select **Deploy from a branch**, branch `main`, folder `/docs`.
 5. For a manual release, upload `docs/koreader/kavitabooks-koreader-plugin.zip` and `docs/koreader/latest.json` directly in GitHub Releases.
 

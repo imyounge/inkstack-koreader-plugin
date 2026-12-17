@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.4.4 — 2026-12-17
+
+- Security hardening: API-key requests now only follow safe same-origin redirects (or same-host HTTP→HTTPS upgrades), cookies ignore `Domain` and stay host-only, and OPDS/REST responses are capped in size to prevent memory exhaustion.
+- Hardened local file operations: download directories reject `.` / `..` segments, delete operations enforce strict path boundaries, and deleting a local book now recursively removes its KOReader `.sdr` sidecar (progress, bookmarks, highlights).
+- Hardened self-update: manifests are re-validated before installation, icon files are replaced atomically, and update notes are truncated safely on UTF-8 boundaries.
+- Release pipeline: GitHub Actions are pinned to commit SHAs with `persist-credentials: false`, tags are passed safely via environment variables, Dependabot tracks Actions updates, and release notes are read from the matching CHANGELOG section.
+- Documentation: refreshed sanitized screenshots (new home summary, list view, statistics page, settings, sort menu) and aligned the Chinese/English README and in-app security notes with actual behavior.
+- Added built-in regression checks for path validation, cookie isolation, cover cache keys and recursive sidecar cleanup.
+
 ## v1.4.3 — 2026-12-17
 
 - Redesigned the home-screen reading summary into a compact full-width card: three evenly spaced columns (today's reading / reading streak / books finished this year) with subtle dividers, bold values, and small labels; goal hints appear only when a daily or yearly goal is set.

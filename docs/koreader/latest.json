@@ -2,12 +2,12 @@
   "schema": 1,
   "app": "KavitaBooks",
   "name": "Kavita Books (KOReader)",
-  "version": "1.4.3",
+  "version": "1.4.4",
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-17T17:47:35+08:00",
-  "notes": "首页阅读概览改为三列紧凑卡片（今日阅读 / 连续阅读 / 今年读完，设置目标时显示目标）；顶部入口换用自定义书架图标；阅读统计页全新卡片化布局（今日阅读 / 连续阅读 / 本周打卡 / 今年读完 + 本周圆点）；打开书籍时保持书架界面不闪回，打开失败停留在书架；文末「下一话」按 Kavita 系列顺序定位；顶部书架名称可自定义（默认「我的书架」）；本地阅读统计与可选目标（未设置时仅展示阅读记录，设置后显示目标进度）。",
-  "files_base": "files/1.4.3",
-  "total_size": 372320,
+  "published_at": "2026-12-17T18:04:39+08:00",
+  "notes": "Security hardening: API-key requests now only follow safe same-origin redirects (or same-host HTTP→HTTPS upgrades), cookies ignore `Domain` and stay host-only, and OPDS/REST responses are capped in size to prevent memory exhaustion. Hardened local file operations: download directories reject `.` / `..` segments, delete operations enforce strict path boundaries, and deleting a local book now recursively removes its KOReader `.sdr` sidecar (progress, bookmarks, highlights). Hardened self-update: manifests are re-validated before installation, icon files are replaced atomically, and update notes are truncated safely on UTF-8 boundaries. Release pipeline: GitHub Actions are pinned to commit SHAs with `persist-credentials: false`, tags are passed safely via environment variables, Dependabot tracks Actions updates, and release notes are read from the matching CHANGELOG section. Documentation: refreshed sanitized screenshots (new home summary, list view, statistics page, settings, sort menu) and aligned the Chinese/English README and in-app security notes with actual behavior. Added built-in regression checks for path validation, cookie isolation, cover cache keys and recursive sidecar cleanup.",
+  "files_base": "files/1.4.4",
+  "total_size": 380230,
   "files": [
     {
       "path": "_meta.lua",
@@ -16,18 +16,18 @@
     },
     {
       "path": "kbapi.lua",
-      "size": 8045,
-      "sha256": "7467031d8ce2a1a0fceaaf98807896df36b60cb0ad6d611a818d0017d9a5f165"
+      "size": 8548,
+      "sha256": "96dadcfc0f13d805eb5c3a52a61afff907aeca7728b36f0204db0c2b2c35819e"
     },
     {
       "path": "kbclient.lua",
-      "size": 3954,
-      "sha256": "42ecd7dec72dae1b20fa2a00602f2e27a4a242b70520161949be04ff0cdd7044"
+      "size": 5390,
+      "sha256": "f2de42b01a5fdac4fbd349e0e6fd62f49d391ef8fb2b5b7545ff9c9e97f45b73"
     },
     {
       "path": "kbcookie.lua",
-      "size": 5507,
-      "sha256": "e592678f7864b2e5bcad04ae0f8c3779205b88260f9cfc78462726665aac421e"
+      "size": 5071,
+      "sha256": "5c2f3519c8691b4641db8c4d7b36c5d84359e9a9fb411496286eef180bec22df"
     },
     {
       "path": "kbcover.lua",
@@ -46,13 +46,13 @@
     },
     {
       "path": "kbopds.lua",
-      "size": 12471,
-      "sha256": "2df9c75484766f9c70ba78221a07f0baa71f8414591c8b5e1f659a38f5c0f52c"
+      "size": 12945,
+      "sha256": "d85a75ec9df61697b795efb279c7e3f986c43401fa6d5083f63d4cf4207858e5"
     },
     {
       "path": "kbpages.lua",
-      "size": 161939,
-      "sha256": "1638dd13c246a95fc1381ccf49fefadf3330716becbdbad47c65981e6a02dbeb"
+      "size": 165639,
+      "sha256": "40fe45c1ced7a2dcd9b0e51a9271b4affcab6f28071745c7f484ba740b6408d8"
     },
     {
       "path": "kbparser.lua",
@@ -61,8 +61,8 @@
     },
     {
       "path": "kbsettings.lua",
-      "size": 9310,
-      "sha256": "c24c11c08e7232375b7e2b855d0b9561b12f252ac7bdf937daa6b4db72f6b5f4"
+      "size": 9765,
+      "sha256": "b39d55a4b59012b656929085449c4d7cab69ae970f986998fce6f319bf87e328"
     },
     {
       "path": "kbstats.lua",
@@ -71,13 +71,13 @@
     },
     {
       "path": "kbupdate.lua",
-      "size": 17851,
-      "sha256": "dfa1ad66ec0f255191b751868aff1a1c7854fea1403acb01a6ec705e0115e38b"
+      "size": 18681,
+      "sha256": "ccbff57813311d61d4f444bbc5d38626e416ecdfb3551731ff8d9c979043ede9"
     },
     {
       "path": "main.lua",
-      "size": 41885,
-      "sha256": "f227a9171ce36e7ad3e638ff73b5411133d16266a2452d9edba3bf4ace4cd873"
+      "size": 42833,
+      "sha256": "f90de72750b7b223562b95f2f98b3f343ea99c30482dd88a03cbc026e96bb6fe"
     },
     {
       "path": "icons/cloud.svg",
@@ -96,6 +96,6 @@
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 94976,
-  "zip_sha256": "f1b1e81ccafa01de73a666e1539d45ecb0dd8637772dc7e4b4cdf99433c52e8a"
+  "zip_size": 97272,
+  "zip_sha256": "dd147fc4d59a4201a6f3ebc6c4b3d75fff3607e26db5111adf7d18765218e2d3"
 }

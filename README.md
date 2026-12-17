@@ -13,11 +13,11 @@
 
 > 截图来自真实 KOReader 界面；为保护隐私，书架内容已做模糊处理，设置页下载目录使用通用示例路径 `/mnt/us/books/Kavita`。
 
-| 首页（网格封面） | 首页（列表） | 书架排序 |
+| 首页（网格封面） | 首页（列表） | 阅读统计 |
 | --- | --- | --- |
-| ![首页网格](docs/screenshots/home-grid.jpg) | ![首页列表](docs/screenshots/home-list.jpg) | ![书架排序](docs/screenshots/sort-menu.jpg) |
-| **设置页** | **读完一话提示** | **插件自更新** |
-| ![设置页](docs/screenshots/settings.jpg) | ![读完一话提示](docs/screenshots/chapter-prompt.jpg) | ![插件自更新](docs/screenshots/update-progress.jpg) |
+| ![首页网格](docs/screenshots/home-grid.jpg) | ![首页列表](docs/screenshots/home-list.jpg) | ![阅读统计](docs/screenshots/stats.jpg) |
+| **书架排序** | **设置页** | **读完一话提示** |
+| ![书架排序](docs/screenshots/sort-menu.jpg) | ![设置页](docs/screenshots/settings.jpg) | ![读完一话提示](docs/screenshots/chapter-prompt.jpg) |
 
 ## 功能
 
@@ -59,9 +59,20 @@
 
   `https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json`
 
-- 更新源只允许 HTTPS；更新请求不携带 Kavita API Key 或 Cookie。高级用户可在 KOReader 设置文件 `kavitabooks.lua` 中用 `update_url` 覆盖默认地址。
+- 更新源只允许 HTTPS（仅本机回环地址允许 HTTP，用于本地测试）；更新请求不携带 Kavita API Key 或 Cookie。高级用户可在 KOReader 设置文件 `kavitabooks.lua` 中用 `update_url` 覆盖默认地址。
 
 > 自更新的本质是下载并替换本地插件代码。请只使用你信任的更新源，并注意保持更新源 HTTPS 证书有效。
+
+## 安全与隐私
+
+- 不包含遥测、统计上报或内置服务器地址；插件不会向 Kavita 以外的服务发送书架数据。
+- API Key 仅保存在本机 KOReader 的 `settings/kavitabooks.lua`（明文文件，请保护好设备），请求时仅通过 `x-api-key` 发送给配置的同一个 Kavita 服务器；不会写入日志、URL 查询参数、封面缓存文件名或更新请求。
+- 带 API Key 的请求不会跟随跨域、跨端口或 HTTPS→HTTP 重定向；Cookie 忽略 `Domain` 属性并保持主机绑定，避免跨子域泄漏；OPDS / REST 响应带体积上限。
+- 封面缓存文件名只使用 library / series / chapter ID 或不含 Key 的哈希；封面缓存可随时清除并自动重建。
+- 本地删除只删除本机文件，不调用 Kavita 服务端删除接口；删除操作有严格的下载目录边界校验（拒绝 `.` / `..` 路径段），并会递归清理对应书籍的 KOReader `.sdr` 阅读进度、书签与高亮。
+- 自更新逐文件校验路径白名单、大小与 SHA-256，全部通过后才原子替换并支持回滚；替换图标与插件文件前会先写临时文件，失败/取消会清理临时文件。
+- 发布工作流使用固定提交 SHA 的 GitHub Actions、最小权限与 `persist-credentials: false`，并通过 Dependabot 跟踪 Actions 更新；发布说明自动读取对应版本的 `CHANGELOG.md`。
+- 公开仓库当前文件与 Git 历史已扫描，不含个人路径、内网地址、真实服务器域名、API Key 或其他凭据；界面截图来自真实 KOReader，书架内容已模糊，设置页路径已替换为示例路径，导出图片不含 EXIF 元数据。
 
 ## 兼容性与已知限制
 
@@ -90,7 +101,7 @@
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.2`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.4`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip；默认发布说明会从 `CHANGELOG.md` 中对应版本的小节读取。
 4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
 5. 如需手动发布，也可在 GitHub Releases 中直接上传 `docs/koreader/kavitabooks-koreader-plugin.zip` 和 `docs/koreader/latest.json`。
 

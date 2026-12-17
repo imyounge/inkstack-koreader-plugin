@@ -28,12 +28,42 @@ PLUGIN_NAME = "kavitabooks.koplugin"
 ZIP_NAME = "kavitabooks-koreader-plugin.zip"
 DEFAULT_OUT_DIR = ROOT / "docs" / "koreader"
 
-DEFAULT_NOTES = (
-    "首页阅读概览改为三列紧凑卡片（今日阅读 / 连续阅读 / 今年读完，设置目标时显示目标）；"
-    "顶部入口换用自定义书架图标；阅读统计页全新卡片化布局（今日阅读 / 连续阅读 / 本周打卡 / 今年读完 + 本周圆点）；"
-    "打开书籍时保持书架界面不闪回，打开失败停留在书架；文末「下一话」按 Kavita 系列顺序定位；"
-    "顶部书架名称可自定义（默认「我的书架」）；本地阅读统计与可选目标（未设置时仅展示阅读记录，设置后显示目标进度）。"
-)
+DEFAULT_NOTES = "Bug fixes and security hardening."
+
+
+def read_changelog_notes(version: str) -> str | None:
+    """Read the matching CHANGELOG section so release notes never go stale."""
+    changelog = ROOT / "CHANGELOG.md"
+    if not changelog.is_file():
+        return None
+    text = changelog.read_text(encoding="utf-8")
+    m = re.search(
+        rf"^##\s+v{re.escape(version)}(?:\s|$).*?\n(.*?)(?=^##\s|\Z)",
+        text,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not m:
+        return None
+    bullets: list[str] = []
+    current: str | None = None
+    for raw_line in m.group(1).splitlines():
+        line = raw_line.rstrip()
+        if line.startswith("- "):
+            if current:
+                bullets.append(current.strip())
+            current = line[2:].strip()
+        elif current is not None and raw_line.startswith("  ") and line.strip():
+            current += " " + line.strip()
+        elif not line.strip() and current:
+            bullets.append(current.strip())
+            current = None
+    if current:
+        bullets.append(current.strip())
+    notes = " ".join(bullets).strip()
+    if not notes:
+        return None
+    # Keep comfortably under the client's 2000-character cap.
+    return notes[:1900]
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -131,13 +161,14 @@ def build_release(out_dir: Path, version: str, notes: str, entries: list[tuple[s
 def main() -> int:
     ap = argparse.ArgumentParser(description="Build a Kavita Books KOReader plugin release")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
-    ap.add_argument("--notes", default=DEFAULT_NOTES)
+    ap.add_argument("--notes", default=None, help="Release notes (defaults to the matching CHANGELOG section)")
     args = ap.parse_args()
 
     entries = collect_plugin_files()
     version = read_version()
+    notes = args.notes if args.notes is not None else (read_changelog_notes(version) or DEFAULT_NOTES)
     out_dir = Path(args.out_dir)
-    manifest = build_release(out_dir, version, args.notes, entries)
+    manifest = build_release(out_dir, version, notes, entries)
     print(
         f"version={version} files={len(entries)} total={manifest['total_size']}B "
         f"zip_sha256={manifest['zip_sha256']}"
