@@ -1310,6 +1310,7 @@ function KbScrollGrid:_detachBottom()
 end
 
 function KbScrollGrid:_attachBottom()
+    if self.hide_bottom_status then return end
     if not self._bottom_attached then
         table.insert(self.item_group, self.status_margin)
         table.insert(self.item_group, self.status_box)

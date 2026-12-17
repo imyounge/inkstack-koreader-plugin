@@ -10,6 +10,7 @@
 不发送 API Key / Cookie；仅允许 HTTPS（127.0.0.1/localhost 仅用于本机测试）。
 --]]--
 
+local DataStorage = require("datastorage")
 local JSON = require("json")
 local lfs = require("libs/libkoreader-lfs")
 local logger = require("logger")
@@ -365,6 +366,23 @@ local function apply_staged(plugin_dir, work_dir, files)
         end
         applied[#applied + 1] = { dest = dest, backup = backup, had_old = had_old }
     end
+    -- 预先把自定义顶栏图标同步到数据目录：IconWidget 启动时只扫描已有的 icons/ 目录，
+    -- 更新后首次重启前就位可避免顶栏短暂显示「图标缺失」。
+    pcall(function()
+        local src = plugin_dir .. "/icons/kavita_bookshelf.svg"
+        local f = io.open(src, "rb")
+        if not f then return end
+        local content = f:read("*a")
+        f:close()
+        if not content or #content == 0 then return end
+        local icons_dir = DataStorage:getDataDir() .. "/icons"
+        if lfs.attributes(icons_dir, "mode") ~= "directory" then lfs.mkdir(icons_dir) end
+        local dst = io.open(icons_dir .. "/kavita_bookshelf.svg", "wb")
+        if dst then
+            dst:write(content)
+            dst:close()
+        end
+    end)
     return true
 end
 

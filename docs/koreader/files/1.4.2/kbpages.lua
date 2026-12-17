@@ -15,6 +15,7 @@ local GestureRange = require("ui/gesturerange")
 local HorizontalGroup = require("ui/widget/horizontalgroup")
 local HorizontalSpan = require("ui/widget/horizontalspan")
 local InfoMessage = require("ui/widget/infomessage")
+local LineWidget = require("ui/widget/linewidget")
 local InputContainer = require("ui/widget/container/inputcontainer")
 local NetworkMgr = require("ui/network/manager")
 local ProgressWidget = require("ui/widget/progresswidget")
@@ -2018,73 +2019,133 @@ local function safe_series_cover_url(series_id)
     return string.format("%s/api/image/series-cover?seriesId=%s", server, tostring(series_id))
 end
 
+local function make_divider(w, color)
+    return LineWidget:new{
+        dimen = Geom:new{ x = 0, y = 0, w = math.max(1, math.floor(w)), h = 1 },
+        background = color or Blitbuffer.COLOR_GRAY_D,
+    }
+end
+
 function kbpages.buildStatsSummaryWidget(menu, summary)
     summary = summary or kbstats.summary()
     local w = (menu and menu.layout_w or Screen:getWidth()) - px(28)
-    if w < px(120) then w = px(120) end
-    local today_text
-    if summary.daily_goal_minutes then
-        today_text = T(_("今日阅读 %1 / %2 分钟"), kbstats.formatMinutes(summary.today_seconds), summary.daily_goal_minutes)
-    else
-        today_text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds))
-    end
-    local line1 = TextWidget:new{
-        text = today_text,
-        face = Font:getFace("cfont", 22),
+    if w < px(160) then w = px(160) end
+    local pad_lr = px(14)
+    local inner_w = w - pad_lr * 2 - 2
+
+    local group = VerticalGroup:new{ align = "left" }
+
+    -- 今日阅读
+    group[#group + 1] = TextWidget:new{
+        text = _("今日阅读"),
+        face = Font:getFace("cfont", 13),
+        bold = true,
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+    }
+    group[#group + 1] = VerticalSpan:new{ width = px(2) }
+    local today_row = HorizontalGroup:new{ align = "bottom" }
+    today_row[#today_row + 1] = TextWidget:new{
+        text = kbstats.formatMinutes(summary.today_seconds),
+        face = Font:getFace("cfont", 26),
         bold = true,
     }
-    local group = VerticalGroup:new{ align = "left", line1 }
-    local line2_text
-    if summary.daily_goal_minutes and summary.yearly_goal then
-        line2_text = T(_("每日目标 %1 分钟/天 · 今年读完 %2/%3 本"),
-            summary.daily_goal_minutes, summary.year_count, summary.yearly_goal)
-    elseif summary.daily_goal_minutes then
-        line2_text = T(_("每日目标 %1 分钟/天 · 今年读完 %2 本"), summary.daily_goal_minutes, summary.year_count)
-    elseif summary.yearly_goal then
-        line2_text = T(_("年度目标：今年读完 %1/%2 本"), summary.year_count, summary.yearly_goal)
-    end
-    if line2_text then
-        group[#group + 1] = VerticalSpan:new{ width = px(3) }
-        group[#group + 1] = TextWidget:new{
-            text = line2_text,
+    if summary.daily_goal_minutes then
+        today_row[#today_row + 1] = HorizontalSpan:new{ width = px(6) }
+        today_row[#today_row + 1] = TextWidget:new{
+            text = T(_("/ 目标 %1 分钟"), summary.daily_goal_minutes),
             face = Font:getFace("cfont", 12),
             fgcolor = Blitbuffer.COLOR_DARK_GRAY,
         }
     end
+    group[#group + 1] = today_row
     if summary.daily_goal_minutes then
-        group[#group + 1] = VerticalSpan:new{ width = px(6) }
+        group[#group + 1] = VerticalSpan:new{ width = px(8) }
         group[#group + 1] = ProgressWidget:new{
-            width = w, height = px(7),
-            margin_h = 1, margin_v = 1, radius = px(3), bordersize = 1,
+            width = inner_w, height = px(8),
+            margin_h = 1, margin_v = 1, radius = px(4), bordersize = 1,
             bordercolor = Blitbuffer.COLOR_BLACK,
             bgcolor = Blitbuffer.COLOR_GRAY_E,
             fillcolor = Blitbuffer.COLOR_BLACK,
             percentage = (summary.today_pct or 0) / 100,
         }
     end
+
+    -- 分隔线
+    group[#group + 1] = VerticalSpan:new{ width = px(11) }
+    group[#group + 1] = make_divider(inner_w, Blitbuffer.COLOR_GRAY_D)
+    group[#group + 1] = VerticalSpan:new{ width = px(10) }
+
+    -- 三列统计：连续阅读 / 本周打卡 / 今年读完
+    local col_w = math.floor(inner_w / 3)
+    local col_h = text_height_px(19, true) + px(3) + text_height_px(11)
+    local function stat_col(value, label)
+        return CenterContainer:new{
+            dimen = Geom:new{ w = col_w, h = col_h },
+            VerticalGroup:new{
+                align = "center",
+                TextWidget:new{
+                    text = value,
+                    face = Font:getFace("cfont", 19),
+                    bold = true,
+                },
+                VerticalSpan:new{ width = px(3) },
+                TextWidget:new{
+                    text = label,
+                    face = Font:getFace("cfont", 11),
+                    fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+                },
+            },
+        }
+    end
+    local year_value
+    if summary.yearly_goal then
+        year_value = T(_("%1/%2 本"), summary.year_count or 0, summary.yearly_goal)
+    else
+        year_value = T(_("%1 本"), summary.year_count or 0)
+    end
+    local stats_row = HorizontalGroup:new{
+        align = "center",
+        stat_col(T(_("%1 天"), summary.streak or 0), _("连续阅读")),
+        stat_col(T(_("%1 天"), summary.week_active or 0), _("本周打卡")),
+        stat_col(year_value, _("今年读完")),
+    }
+    group[#group + 1] = CenterContainer:new{
+        dimen = Geom:new{ x = 0, y = 0, w = inner_w, h = col_h },
+        stats_row,
+    }
+
+    -- 本周打卡圆点
     local dots = {}
     for _, d in ipairs(summary.week or {}) do
-        dots[#dots + 1] = tostring(d.label or "") .. (d.done and "●" or "○")
+        dots[#dots + 1] = tostring(d.label or "") .. (d.done and " ●" or " ○")
     end
-    group[#group + 1] = VerticalSpan:new{ width = px(6) }
-    group[#group + 1] = TextWidget:new{
-        text = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
-        face = Font:getFace("cfont", 13),
-        bold = true,
-    }
-    group[#group + 1] = VerticalSpan:new{ width = px(2) }
-    group[#group + 1] = TextWidget:new{
-        text = table.concat(dots, "  "),
-        face = Font:getFace("cfont", 13),
-        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
-    }
-    return FrameContainer:new{
-        bordersize = 1, margin = 0,
-        padding_top = px(10), padding_bottom = px(10),
-        padding_left = px(12), padding_right = px(12),
-        color = Blitbuffer.COLOR_GRAY_D,
+    if #dots > 0 then
+        group[#group + 1] = VerticalSpan:new{ width = px(8) }
+        group[#group + 1] = make_divider(inner_w, Blitbuffer.COLOR_GRAY_E)
+        group[#group + 1] = VerticalSpan:new{ width = px(6) }
+        group[#group + 1] = TextBoxWidget:new{
+            text = table.concat(dots, "   "),
+            face = Font:getFace("cfont", 13),
+            width = inner_w,
+            height = math.ceil(text_height_px(13) * 1.25),
+            alignment = "center",
+            fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+        }
+    end
+    group[#group + 1] = HorizontalSpan:new{ width = inner_w }
+
+    local card = FrameContainer:new{
+        bordersize = 1, margin = 0, radius = px(8),
+        padding_top = px(13), padding_bottom = px(12),
+        padding_left = pad_lr, padding_right = pad_lr,
+        color = Blitbuffer.COLOR_GRAY_B,
         background = Blitbuffer.COLOR_WHITE,
         group,
+    }
+    return VerticalGroup:new{
+        align = "center",
+        VerticalSpan:new{ width = px(10) },
+        card,
     }
 end
 
@@ -2115,14 +2176,39 @@ function kbpages.buildStatsHomeWidget(menu)
 end
 
 function kbpages.buildStatsEmptyWidget(menu)
-    local w = (menu and menu.layout_w or Screen:getWidth()) - px(48)
-    return TextBoxWidget:new{
-        text = _("今年还没有读完的书。\n从书架打开一本书读到结尾，就会记录在这里。"),
-        face = Font:getFace("cfont", 14),
-        width = w,
-        height = math.ceil(text_height_px(14) * 2.6),
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(28)
+    if w < px(160) then w = px(160) end
+    local pad_lr = px(14)
+    local inner_w = w - pad_lr * 2 - 2
+    local group = VerticalGroup:new{ align = "center" }
+    group[#group + 1] = TextWidget:new{
+        text = _("今年还没有读完的书"),
+        face = Font:getFace("cfont", 15),
+        bold = true,
+    }
+    group[#group + 1] = VerticalSpan:new{ width = px(5) }
+    group[#group + 1] = TextBoxWidget:new{
+        text = _("从书架打开一本书读到结尾，就会记录在这里。"),
+        face = Font:getFace("cfont", 12),
+        width = inner_w,
+        height = math.ceil(text_height_px(12) * 1.35),
         alignment = "center",
         fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+        bgcolor = Blitbuffer.COLOR_GRAY_E,
+    }
+    group[#group + 1] = HorizontalSpan:new{ width = inner_w }
+    local card = FrameContainer:new{
+        bordersize = 1, margin = 0, radius = px(8),
+        padding_top = px(14), padding_bottom = px(12),
+        padding_left = pad_lr, padding_right = pad_lr,
+        color = Blitbuffer.COLOR_GRAY_D,
+        background = Blitbuffer.COLOR_GRAY_E,
+        group,
+    }
+    return VerticalGroup:new{
+        align = "center",
+        VerticalSpan:new{ width = px(2) },
+        card,
     }
 end
 
@@ -2141,8 +2227,8 @@ function kbpages.showStats(plugin)
     entries[#entries + 1] = {
         kind = "header",
         text = summary.yearly_goal
-            and T(_("今年读完的图书（%1/%2）"), summary.year_count, summary.yearly_goal)
-            or T(_("今年读完的图书（%1 本）"), summary.year_count),
+            and T(_("今年读完的图书 · %1/%2 本"), summary.year_count, summary.yearly_goal)
+            or T(_("今年读完的图书 · %1 本"), summary.year_count),
     }
     if summary.year_count == 0 then
         entries[#entries + 1] = {
@@ -2162,9 +2248,10 @@ function kbpages.showStats(plugin)
     local grid
     grid = KbGrid:new{
         title = T(_("%1 · 阅读统计"), kbsettings.getShelfName()),
-        subtitle = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
+        subtitle = _("仅统计通过本插件打开的书籍"),
         item_table = entries,
         view_mode = "grid",
+        hide_bottom_status = true,
         left_button_cb = function(g)
             kbpages.showStatsMenu(plugin, g)
         end,

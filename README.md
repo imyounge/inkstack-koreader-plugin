@@ -45,7 +45,7 @@
 
 ## 使用
 
-- 入口：KOReader 文件管理器顶部菜单的 **书签图标**（位于「搜索」和「主菜单」之间）；旧版 KOReader 会自动回退为「搜索」标签页里的 **Kavita 书架**。
+- 入口：KOReader 文件管理器顶部菜单的 **三本书的书架图标**（位于「搜索」和「主菜单」之间）；旧版 KOReader 会自动回退为「搜索」标签页里的 **Kavita 书架**。
 - 设置：服务器与 API Key、下载目录、书架名称、阅读统计与目标、首页阅读概览开关、Kavita REST API 开关与状态、插件更新、退出书籍后返回书架、本机存储、阅读进度同步说明等。
 - 阅读进度同步由 KOReader 自带的 Progress sync（kosync）完成，插件本身不上传阅读数据。
 - 详细界面与交互说明可在插件内的「安全说明 / 关于」中查看。
@@ -90,7 +90,7 @@
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.1`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.2`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
 4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
 5. 如需手动发布，也可在 GitHub Releases 中直接上传 `docs/koreader/kavitabooks-koreader-plugin.zip` 和 `docs/koreader/latest.json`。
 

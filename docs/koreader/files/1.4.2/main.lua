@@ -5,6 +5,7 @@ Kavita Books — 在 KOReader 里浏览 Kavita OPDS 书架（封面网格），�
 
 local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
+local DataStorage = require("datastorage")
 local Device = require("device")
 local Dispatcher = require("dispatcher")
 local InfoMessage = require("ui/widget/infomessage")
@@ -28,7 +29,38 @@ local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
-local PLUGIN_VERSION = "1.4.1"
+local PLUGIN_VERSION = "1.4.2"
+
+local TAB_ICON_NAME = "kavita_bookshelf"
+
+-- 将自定义顶栏图标复制到 KOReader 数据目录的 icons/ 下（IconWidget 只从该目录和内置图标目录加载）
+local function installTabIcon(plugin_path)
+    if not plugin_path or plugin_path == "" then return false end
+    local ok, res = pcall(function()
+        local icons_dir = DataStorage:getDataDir() .. "/icons"
+        local src_path = plugin_path .. "/icons/" .. TAB_ICON_NAME .. ".svg"
+        local dst_path = icons_dir .. "/" .. TAB_ICON_NAME .. ".svg"
+        local src = io.open(src_path, "rb")
+        if not src then return false end
+        local content = src:read("*a")
+        src:close()
+        if not content or #content == 0 then return false end
+        local existing = io.open(dst_path, "rb")
+        if existing then
+            local old = existing:read("*a")
+            existing:close()
+            if old == content then return true end
+        elseif lfs.attributes(icons_dir, "mode") ~= "directory" then
+            lfs.mkdir(icons_dir)
+        end
+        local dst = io.open(dst_path, "wb")
+        if not dst then return false end
+        dst:write(content)
+        dst:close()
+        return true
+    end)
+    return ok and res and true or false
+end
 
 local KavitaBooks = WidgetContainer:extend{
     name = "kavitabooks",
@@ -62,6 +94,9 @@ function KavitaBooks:init()
     pcall(function() kbpages.cleanupStaleTempFiles() end)
     -- 清理上次自更新中断留下的 .update 临时目录（只动插件目录内固定隐藏目录）
     pcall(function() kbupdate.cleanup() end)
+    if installTabIcon(self.path) then
+        self._tab_icon_ready = true
+    end
     self:onDispatcherRegisterActions()
     if self.ui.menu and self.ui.menu.registerToMainMenu then
         self.ui.menu:registerToMainMenu(self)
@@ -140,8 +175,11 @@ function KavitaBooks:addToMainMenu(menu_items)
     end
     if register_kavita_menu_tab(menu_items) then
         -- 独立顶栏图标入口：点击图标直接打开 Kavita 书架（与「最近打开的书」图标同样的行为）
+        if not self._tab_icon_ready and installTabIcon(self.path) then
+            self._tab_icon_ready = true
+        end
         menu_items.kavitabooks_tab = {
-            icon = "bookmark",
+            icon = self._tab_icon_ready and TAB_ICON_NAME or "bookmark",
             remember = false,
             callback = close_then_show,
         }

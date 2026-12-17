@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.2 — 2026-12-17
+
+- Replaced the top-bar entry icon with a custom bookshelf icon (three books on a shelf) so the Kavita Bookshelf entry is easier to recognize; the icon is installed automatically into KOReader's user icons directory and pre-staged during plugin updates.
+- Redesigned the reading statistics page: a full-width summary card with today's reading, three-column stats (streak / weekly check-ins / books finished this year), a centered weekly check-in row, and a cleaner empty-state card.
+- Removed the duplicate item-count footer from the statistics page and updated the subtitle / section heading for clarity.
+
 ## v1.4.1 — 2026-12-17
 
 - Reading goals are now optional and unset by default. Without goals, the home summary and stats page show today's reading, streak, and books finished this year only.
