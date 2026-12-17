@@ -11,7 +11,7 @@ Browse your Kavita library inside KOReader: cover grid / list views, search and 
 
 ## Screenshots
 
-> Screenshots are from the real KOReader UI. Library content has been blurred for privacy, and the download folder in the settings screenshot uses the generic example path `/mnt/us/books/Kavita`.
+> Screenshots are from the real KOReader UI. Library, reading statistics, and end-of-chapter prompt views use fictional demo sample data (invented titles and sample covers) and contain no personal library content; the settings screenshot uses the generic example download path `/mnt/us/books/Kavita`.
 
 | Home (cover grid) | Home (list) | Reading statistics |
 | --- | --- | --- |
