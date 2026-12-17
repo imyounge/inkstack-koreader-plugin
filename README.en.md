@@ -5,9 +5,9 @@
 Browse your Kavita library inside KOReader: cover grid / list views, search and filters, sorting, volume downloads, reading-progress display, and plugin self-updates.
 
 > **Project status**
-> - Unofficial project; not affiliated with Kavita or KOReader.
-> - Personal, experimental open-source project. The code and documentation were written largely with AI assistance and are provided "as is", without warranty of any kind; maintenance may be irregular.
-> - Please review the code before use, and use self-updates (downloading and replacing plugin files) at your own risk.
+> - Unofficial project.
+> - Personal, experimental open-source project. The code and documentation were written largely with AI assistance; maintenance may be irregular.
+> - Please review the code before use.
 
 ## Screenshots
 
@@ -42,6 +42,14 @@ Browse your Kavita library inside KOReader: cover grid / list views, search and 
 3. Restart KOReader.
 
 On first launch, the plugin opens its settings page. Enter your Kavita server address and API key. No server address is bundled with the plugin.
+
+### Install with an AI assistant (Agent Skill)
+
+This repository ships an install skill: [`skills/install-kavita-books-koreader/SKILL.md`](skills/install-kavita-books-koreader/SKILL.md). Send this prompt to an AI assistant that can access your KOReader data directory (USB mount / SSH / adb / local folder):
+
+> Read and follow `https://raw.githubusercontent.com/imyounge/kavita-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md` to install or update the Kavita Books plugin in KOReader. My KOReader data directory is: <path, or ask the assistant to detect it>.
+
+Assistants that support Agent Skills can also copy `skills/install-kavita-books-koreader/` into their skills directory. The skill downloads from the official update manifest, verifies SHA-256 for every file, backs up the previous plugin folder, verifies the result, and never touches your settings, books, or other plugins.
 
 ## Usage
 
