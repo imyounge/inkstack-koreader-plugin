@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "app": "KavitaBooks",
+  "name": "Kavita Books (KOReader)",
+  "version": "1.3.2",
+  "min_koreader": "v2020.01",
+  "published_at": "2026-12-17T16:02:38+08:00",
+  "notes": "新增「读完一话」提示：从 Kavita 系列打开的书籍翻到文末再翻页时，弹出「接着看下一话 / 退出」；下一话未下载会自动下载并打开，切换章节沿用原书架返回位置，读完后可退回 Kavita 书架；已到最后一话时提供「退出到书架 / 留在此页」。",
+  "files_base": "files/1.3.2",
+  "total_size": 321717,
+  "files": [
+    {
+      "path": "_meta.lua",
+      "size": 171,
+      "sha256": "ead78d94fe63912e581d6c27caae3d0a173977e9fe6063efa70c8542e731b74e"
+    },
+    {
+      "path": "kbapi.lua",
+      "size": 8045,
+      "sha256": "7467031d8ce2a1a0fceaaf98807896df36b60cb0ad6d611a818d0017d9a5f165"
+    },
+    {
+      "path": "kbclient.lua",
+      "size": 3954,
+      "sha256": "42ecd7dec72dae1b20fa2a00602f2e27a4a242b70520161949be04ff0cdd7044"
+    },
+    {
+      "path": "kbcookie.lua",
+      "size": 5507,
+      "sha256": "e592678f7864b2e5bcad04ae0f8c3779205b88260f9cfc78462726665aac421e"
+    },
+    {
+      "path": "kbcover.lua",
+      "size": 7988,
+      "sha256": "8edc739a1364a5f5b14fb4903518508ce8e500748be813324b470fe482f36413"
+    },
+    {
+      "path": "kbdownload.lua",
+      "size": 7093,
+      "sha256": "f60408c987927e8adb2c742ef647334b82d03ec67a4d4baf0598d181a08256f8"
+    },
+    {
+      "path": "kbgrid.lua",
+      "size": 79941,
+      "sha256": "b8385dd048a9f0c5279d2c814b45bcef5086154d9affdbb06c43c962782389b3"
+    },
+    {
+      "path": "kbopds.lua",
+      "size": 12471,
+      "sha256": "2df9c75484766f9c70ba78221a07f0baa71f8414591c8b5e1f659a38f5c0f52c"
+    },
+    {
+      "path": "kbpages.lua",
+      "size": 134840,
+      "sha256": "1c65cf048f922da6e7711384360e80bc24883080ec21d0b7d994439c351e6da1"
+    },
+    {
+      "path": "kbparser.lua",
+      "size": 4403,
+      "sha256": "1bb5fa4dfbef4dca4f541dbfd5cd487c91727ad6403100bdc4f03b75521c0742"
+    },
+    {
+      "path": "kbsettings.lua",
+      "size": 6033,
+      "sha256": "a391e7b06f973de694dd7a25a1260a1b8a14279179f896223a50123282ac5113"
+    },
+    {
+      "path": "kbupdate.lua",
+      "size": 16999,
+      "sha256": "6bb00421237f1cd82a9748fa28ee30819ae9158d52f7ddc33e0c28888faf24f0"
+    },
+    {
+      "path": "main.lua",
+      "size": 33559,
+      "sha256": "4f5556c7a6ae628fa3271bae21af032fff90b306357831e4cb14dc5538695c68"
+    },
+    {
+      "path": "icons/cloud.svg",
+      "size": 286,
+      "sha256": "514baefdcdfe2ed346b4ece69c2afacccf94e82df5b4e06892de19d61ab7943b"
+    },
+    {
+      "path": "icons/cloud_check.svg",
+      "size": 427,
+      "sha256": "a969b9218427ab83fe96ebc8da40bb204ae64edd0db6547a201fa2c620074620"
+    }
+  ],
+  "zip": "kavitabooks-koreader-plugin.zip",
+  "zip_size": 82953,
+  "zip_sha256": "4ae42fbf29c88476852897e213be705f5b60845da4013fd9ff7c58724c386aa0"
+}

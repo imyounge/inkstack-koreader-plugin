@@ -1,0 +1,88 @@
+# Kavita Books — KOReader 插件
+
+在 KOReader 里浏览 Kavita 书架：封面网格 / 列表、搜索与筛选、排序、卷册下载、阅读进度展示，以及插件自更新。
+
+> **项目状态**
+> - 非 Kavita / KOReader 官方项目，与二者没有隶属关系。
+> - 个人自用、实验性开源项目；代码与文档主要由 AI 辅助生成，按「现状」提供，不附带任何担保，也不承诺持续维护或回应 Issue。
+> - 使用前请自行审阅代码，并自行承担自行更新（下载并替换插件文件）带来的风险。
+
+## 功能
+
+- 书架浏览：首页「最近阅读 / 最近添加」、资料库、系列与卷册页；支持网格和列表视图。
+- 智能排序：默认优先「已下载 + 最近阅读」，首页 / 资料库 / 卷册页分别提供多种排序并记住选择。
+- 资料库自定义顺序；书籍封面与列表展示阅读进度（本地 KOReader sidecar，以及可选的 Kavita REST 进度）。
+- 云端状态徽标：未下载为云端图标，已下载为云端 + 勾，多卷系列显示已下载本数。
+- 点击卷册自动下载并打开；支持下载进度、取消、完整性校验与失败清理。
+- 长按多选并批量删除本地下载；设置页可清理本机存储、封面缓存和残留临时文件。
+- 可选 Kavita REST API：可用时获取更完整的进度与时间字段；不可用时自动回退 OPDS + 本地排序。
+- 退出书籍后返回 Kavita 书架并恢复原页面与滚动 / 页码位置。
+- 系列读到本话末尾时弹出「接着看下一话 / 退出」；下一话未下载会先下载再打开。
+- 设置页支持手动检查更新与自更新；默认每 24 小时最多自动检查一次，只提示、不静默安装。
+- 只使用 KOReader 官方插件接口，不修改 KOReader 内核；桌面、Android、iOS 与越狱 Kindle 的 KOReader 均可使用。
+
+## 安装
+
+1. 下载 `kavitabooks-koreader-plugin.zip`（仓库内 `docs/koreader/`；如果 Releases 中提供了附件，也可从 Releases 下载）。
+2. 解压后把整个 `kavitabooks.koplugin` 文件夹放到 KOReader 的 `plugins` 目录。
+3. 重启 KOReader。
+
+首次打开插件会进入设置页，填写你的 Kavita 服务器地址和 API Key。插件不内置任何服务器地址。
+
+## 使用
+
+- 入口：KOReader 文件管理器顶部菜单的 **书签图标**（位于「搜索」和「主菜单」之间）；旧版 KOReader 会自动回退为「搜索」标签页里的 **Kavita 书架**。
+- 设置：服务器与 API Key、下载目录、Kavita REST API 开关与状态、插件更新、退出书籍后返回书架、本机存储、阅读进度同步说明等。
+- 阅读进度同步由 KOReader 自带的 Progress sync（kosync）完成，插件本身不上传阅读数据。
+- 详细界面与交互说明可在插件内的「安全说明 / 关于」中查看。
+
+## 插件更新
+
+- 手动检查：书架左上 `≡` → **设置** → **检查更新**。
+- 自动检查：打开书架时触发，同一设备 24 小时内最多检查一次；发现新版本只提示，不自动覆盖。
+- 更新前会按 `latest.json` 逐个校验文件大小与 SHA-256，全部通过后替换插件文件；替换失败会尽量回滚，更新完成后重启 KOReader 生效。
+- 默认更新清单：
+
+  `https://imyounge.github.io/asd/koreader/latest.json`
+
+- 更新源只允许 HTTPS；更新请求不携带 Kavita API Key 或 Cookie。高级用户可在 KOReader 设置文件 `kavitabooks.lua` 中用 `update_url` 覆盖默认地址。
+
+> 自更新的本质是下载并替换本地插件代码。请只使用你信任的更新源，并注意保持更新源 HTTPS 证书有效。
+
+## 兼容性与已知限制
+
+- `latest.json` 标注的最低 KOReader 版本为 `v2020.01`；已在较新的 KOReader 版本上验证，其他设备请自行测试界面缩放与字体适配。
+- REST 不可用时使用纯 OPDS：部分排序需要先拉取全部分页再在本地排序，大库首次可能较慢。
+- 书名 A→Z / Z→A 按 UTF-8 字节序比较，中文暂不支持拼音排序。
+- 退出书籍后的返回位置仅保存在当前 KOReader 进程内存中，重启后失效。
+- 自更新只替换清单中列出的文件，不删除旧版本多余文件；极端中断情况下可用新 zip 覆盖重装。
+- 阅读进度来自 KOReader sidecar 与可选 REST 字段；不修改书籍文件本身。
+
+## 发布（GitHub Pages）
+
+仓库使用 `main` 分支的 `/docs` 目录作为 GitHub Pages 静态站点：
+
+1. 修改 `kavitabooks.koplugin/main.lua` 中的 `PLUGIN_VERSION`。
+2. 运行发布脚本：
+
+   ```bash
+   python3 kavitabooks.koplugin/scripts/release_koreader.py
+   ```
+
+   脚本会生成：
+
+   - `docs/koreader/latest.json`
+   - `docs/koreader/files/<version>/...`
+   - `docs/koreader/kavitabooks-koreader-plugin.zip`
+
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.3.2`）。
+4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
+5. 如需要手动安装包镜像，可在 GitHub Releases 中附上 `docs/koreader/kavitabooks-koreader-plugin.zip`。
+
+如果以后修改仓库名，GitHub Pages 的默认地址也会变化；需要同步修改 `kavitabooks.koplugin/kbupdate.lua` 中的 `DEFAULT_MANIFEST_URL`，重新运行发布脚本并推送新版本，旧版本客户端需要手动安装一次新包才能切换到新更新地址。
+
+## 许可
+
+本项目采用 [GNU AGPL v3.0 or later](LICENSE) 许可。
+
+第三方组件与参考实现保留其各自许可；本项目不包含 Kavita 或 KOReader 的源代码。
