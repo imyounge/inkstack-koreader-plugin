@@ -31,7 +31,7 @@
 - 退出书籍后返回 Kavita 书架并恢复原页面与滚动 / 页码位置。
 - 系列读到本话末尾时弹出「接着看下一话 / 退出」，下一话按 Kavita 系列顺序定位（不依赖磁盘上的其他文件）；下一话未下载会先下载再打开。
 - 顶部书架名称可自定义（默认「我的书架」）。
-- 阅读目标与统计：首页显示今日阅读 / 连续天数 / 今年读完概览；统计页展示每日目标进度、连续阅读天数、本周打卡，以及今年读完图书封面墙；每日 / 年度目标可调。
+- 阅读统计与可选目标：首页显示今日阅读 / 连续天数 / 今年读完概览；统计页展示今日阅读、连续阅读天数、本周打卡，以及今年读完图书封面墙。每日 / 年度目标均为可选：未设置时只展示阅读记录，设置后才显示目标进度；目标留空或填 0 可关闭。
 - 设置页支持手动检查更新与自更新；默认每 24 小时最多自动检查一次，只提示、不静默安装。
 - 只使用 KOReader 官方插件接口，不修改 KOReader 内核；桌面、Android、iOS 与越狱 Kindle 的 KOReader 均可使用。
 
@@ -46,7 +46,7 @@
 ## 使用
 
 - 入口：KOReader 文件管理器顶部菜单的 **书签图标**（位于「搜索」和「主菜单」之间）；旧版 KOReader 会自动回退为「搜索」标签页里的 **Kavita 书架**。
-- 设置：服务器与 API Key、下载目录、书架名称、阅读目标与统计、首页阅读概览开关、Kavita REST API 开关与状态、插件更新、退出书籍后返回书架、本机存储、阅读进度同步说明等。
+- 设置：服务器与 API Key、下载目录、书架名称、阅读统计与目标、首页阅读概览开关、Kavita REST API 开关与状态、插件更新、退出书籍后返回书架、本机存储、阅读进度同步说明等。
 - 阅读进度同步由 KOReader 自带的 Progress sync（kosync）完成，插件本身不上传阅读数据。
 - 详细界面与交互说明可在插件内的「安全说明 / 关于」中查看。
 
@@ -90,7 +90,7 @@
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.0`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.4.1`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
 4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
 5. 如需手动发布，也可在 GitHub Releases 中直接上传 `docs/koreader/kavitabooks-koreader-plugin.zip` 和 `docs/koreader/latest.json`。
 

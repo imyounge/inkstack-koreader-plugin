@@ -28,7 +28,7 @@ local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 
-local PLUGIN_VERSION = "1.4.0"
+local PLUGIN_VERSION = "1.4.1"
 
 local KavitaBooks = WidgetContainer:extend{
     name = "kavitabooks",
@@ -397,9 +397,9 @@ function KavitaBooks:showStatsGoalDialog(kind, on_saved)
         title = is_daily and _("每日阅读目标") or _("年度阅读目标"),
         fields = {
             {
-                description = is_daily and _("每天阅读多少分钟（1–600）") or _("今年读完多少本书（1–999）"),
-                text = tostring(current),
-                hint = is_daily and "15" or "12",
+                description = is_daily and _("每天阅读分钟（1–600，留空或 0 关闭）") or _("今年读完本数（1–999，留空或 0 关闭）"),
+                text = current and tostring(current) or "",
+                hint = _("留空表示不设目标"),
             },
         },
         buttons = {
@@ -418,17 +418,25 @@ function KavitaBooks:showStatsGoalDialog(kind, on_saved)
                         local fields = dialog:getFields()
                         local raw = trim(fields[1] or "")
                         local n = tonumber(raw)
-                        if not n or n < 1 or n > (is_daily and 600 or 999) or n ~= math.floor(n) then
-                            UIManager:show(InfoMessage:new{
-                                text = is_daily and _("请输入 1–600 的整数") or _("请输入 1–999 的整数"),
-                                timeout = 4,
-                            })
-                            return
-                        end
-                        if is_daily then
-                            kbstats.setDailyGoalMinutes(n)
+                        if raw == "" or n == 0 then
+                            if is_daily then
+                                kbstats.setDailyGoalMinutes(nil)
+                            else
+                                kbstats.setYearlyGoalBooks(nil)
+                            end
                         else
-                            kbstats.setYearlyGoalBooks(n)
+                            if not n or n < 1 or n > (is_daily and 600 or 999) or n ~= math.floor(n) then
+                                UIManager:show(InfoMessage:new{
+                                    text = is_daily and _("请输入 1–600 的整数，或留空不设目标") or _("请输入 1–999 的整数，或留空不设目标"),
+                                    timeout = 4,
+                                })
+                                return
+                            end
+                            if is_daily then
+                                kbstats.setDailyGoalMinutes(n)
+                            else
+                                kbstats.setYearlyGoalBooks(n)
+                            end
                         end
                         UIManager:close(dialog)
                         if on_saved then UIManager:nextTick(on_saved) end
@@ -837,7 +845,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
-                text = _("阅读目标与统计…"),
+                text = _("阅读统计与目标…"),
                 callback = function()
                     close_hub()
                     kbpages.showStats(self)

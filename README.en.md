@@ -31,7 +31,7 @@ Browse your Kavita library inside KOReader: cover grid / list views, search and 
 - Returns to the Kavita bookshelf after closing a book and restores the previous page and scroll / page position.
 - When you reach the end of a volume from a Kavita series, a prompt offers "Read next volume / Exit". The next volume follows Kavita series order rather than other files on disk; if it is not downloaded, it is downloaded first and then opened.
 - Customizable bookshelf title (default: "我的书架" / My Bookshelf).
-- Reading goals and statistics: the home screen shows a compact summary (today's reading, streak, books finished this year); the stats page shows daily goal progress, reading streak, weekly check-ins, and a cover wall of books finished this year. Daily and yearly goals are adjustable.
+- Reading statistics with optional goals: the home screen shows a compact summary (today's reading, streak, books finished this year); the stats page shows today's reading, reading streak, weekly check-ins, and a cover wall of books finished this year. Daily and yearly goals are optional: when unset, only reading records are shown; when set, goal progress is displayed. Leave a goal blank or enter 0 to clear it.
 - Settings include manual update checks and self-updates; automatic checks run at most once every 24 hours and only notify, never install silently.
 - Uses only official KOReader plugin APIs; does not modify the KOReader core. Works with KOReader on desktop, Android, iOS, and jailbroken Kindle devices.
 
@@ -46,7 +46,7 @@ On first launch, the plugin opens its settings page. Enter your Kavita server ad
 ## Usage
 
 - Entry point: the **bookmark icon** in the KOReader file manager top bar (between Search and the main menu). On older KOReader versions, the plugin automatically falls back to **Kavita Bookshelf** inside the Search tab.
-- Settings: Kavita server and API key, download folder, bookshelf title, reading goals and statistics, home summary toggle, Kavita REST API toggle and status, plugin updates, return-to-bookshelf behavior after closing a book, local storage, and reading-progress sync information.
+- Settings: Kavita server and API key, download folder, bookshelf title, reading statistics and goals, home summary toggle, Kavita REST API toggle and status, plugin updates, return-to-bookshelf behavior after closing a book, local storage, and reading-progress sync information.
 - Reading-progress sync is handled by KOReader's built-in Progress sync (kosync); the plugin itself does not upload reading data.
 - Detailed UI and interaction notes are available in the plugin's "Security notes / About" page.
 
@@ -90,7 +90,7 @@ This repository serves `main`'s `/docs` directory as a GitHub Pages static site 
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. Commit and push to `main`, and push the matching version tag (for example `v1.4.0`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached.
+3. Commit and push to `main`, and push the matching version tag (for example `v1.4.1`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached.
 4. In **Settings → Pages**, select **Deploy from a branch**, branch `main`, folder `/docs`.
 5. For a manual release, upload `docs/koreader/kavitabooks-koreader-plugin.zip` and `docs/koreader/latest.json` directly in GitHub Releases.
 

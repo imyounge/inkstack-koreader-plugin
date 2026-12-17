@@ -2,12 +2,12 @@
   "schema": 1,
   "app": "KavitaBooks",
   "name": "Kavita Books (KOReader)",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-17T17:14:53+08:00",
-  "notes": "打开书籍时保持书架界面不闪回，打开失败停留在书架；文末「下一话」按 Kavita 系列顺序定位；顶部书架名称可自定义（默认「我的书架」）；新增本地阅读目标与统计（今日阅读、连续天数、本周打卡、今年读完图书）。",
-  "files_base": "files/1.4.0",
-  "total_size": 361854,
+  "published_at": "2026-12-17T17:26:53+08:00",
+  "notes": "打开书籍时保持书架界面不闪回，打开失败停留在书架；文末「下一话」按 Kavita 系列顺序定位；顶部书架名称可自定义（默认「我的书架」）；新增本地阅读统计（今日阅读、连续天数、本周打卡、今年读完图书），阅读目标可选，未设置时仅展示阅读记录，设置后显示目标进度。",
+  "files_base": "files/1.4.1",
+  "total_size": 365328,
   "files": [
     {
       "path": "_meta.lua",
@@ -51,8 +51,8 @@
     },
     {
       "path": "kbpages.lua",
-      "size": 155307,
-      "sha256": "25c4b8b821737fa03d70376c7773d63878a3a531965464f91902980c9ada87cc"
+      "size": 157689,
+      "sha256": "97b7df82e080338fd3b95c2c088553e3784d2c9799bb5820c54a798b2733c2f2"
     },
     {
       "path": "kbparser.lua",
@@ -66,8 +66,8 @@
     },
     {
       "path": "kbstats.lua",
-      "size": 8584,
-      "sha256": "bcfde596c2f2a791617d8ab676017004c35c17d8a901017de8c17972b3a8435e"
+      "size": 9180,
+      "sha256": "30e1c9f446095901a3131548ce7fd4201e3a30afb4372e637ad80f0e9d94eba7"
     },
     {
       "path": "kbupdate.lua",
@@ -76,8 +76,8 @@
     },
     {
       "path": "main.lua",
-      "size": 39846,
-      "sha256": "c9ead55fbe41fba563f86a413fe31ab48df0acda93860ad8ac33d5c4578f4da9"
+      "size": 40342,
+      "sha256": "7e938ed662dfcee7408acaa040ddce44ecc23afa25b60f1a7936007f3f1e116b"
     },
     {
       "path": "icons/cloud.svg",
@@ -91,6 +91,6 @@
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 92659,
-  "zip_sha256": "63d12bc9aed60b633d360db827c31352ce3b67b36a4dc5d015aa9ba01ef0a765"
+  "zip_size": 93231,
+  "zip_sha256": "50b273d5bba4e36b2c005085db42e3d5af1a7a36eda1098fd0ad4bcb3e46d39a"
 }

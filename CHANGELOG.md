@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.1 — 2026-12-17
+
+- Reading goals are now optional and unset by default. Without goals, the home summary and stats page show today's reading, streak, and books finished this year only.
+- When a daily or yearly goal is set, goal progress and the progress bar are displayed; leaving the goal blank or entering 0 clears it.
+- Stats/settings labels updated to「阅读统计与目标 / 阅读统计」.
+
 ## v1.4.0 — 2026-12-17
 
 - Opening a book now keeps the bookshelf underneath until the reader is ready, avoiding a flash back to the file manager / SimpleUI on Kindle.

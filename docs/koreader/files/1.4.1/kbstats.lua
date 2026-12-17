@@ -36,21 +36,36 @@ end
 local IDLE_CAP = 300
 local current = nil
 
+-- 阅读目标均为可选：未设置返回 nil，不展示目标进度；传入 nil/0 可清除目标
 function kbstats.getDailyGoalMinutes()
-    return clamp(get():readSetting("daily_goal_minutes"), 1, 600, 15)
+    local v = tonumber(get():readSetting("daily_goal_minutes"))
+    if not v or v < 1 or v > 600 or v ~= math.floor(v) then return nil end
+    return v
 end
 
 function kbstats.setDailyGoalMinutes(min)
-    get():saveSetting("daily_goal_minutes", clamp(min, 1, 600, 15))
+    min = tonumber(min)
+    if not min or min <= 0 then
+        get():delSetting("daily_goal_minutes")
+    else
+        get():saveSetting("daily_goal_minutes", clamp(min, 1, 600, 15))
+    end
     get():flush()
 end
 
 function kbstats.getYearlyGoalBooks()
-    return clamp(get():readSetting("yearly_goal_books"), 1, 999, 12)
+    local v = tonumber(get():readSetting("yearly_goal_books"))
+    if not v or v < 1 or v > 999 or v ~= math.floor(v) then return nil end
+    return v
 end
 
 function kbstats.setYearlyGoalBooks(n)
-    get():saveSetting("yearly_goal_books", clamp(n, 1, 999, 12))
+    n = tonumber(n)
+    if not n or n <= 0 then
+        get():delSetting("yearly_goal_books")
+    else
+        get():saveSetting("yearly_goal_books", clamp(n, 1, 999, 12))
+    end
     get():flush()
 end
 
@@ -185,7 +200,7 @@ function kbstats.summary(now)
     local today_key = date_key(now)
     local today_seconds = tonumber(days[today_key]) or 0
     local daily_goal_minutes = kbstats.getDailyGoalMinutes()
-    local daily_goal_seconds = daily_goal_minutes * 60
+    local daily_goal_seconds = daily_goal_minutes and (daily_goal_minutes * 60) or nil
 
     -- 本周（周日开始，与图 2 的周日..周六一致）
     local t = os.date("*t", now)
@@ -223,8 +238,11 @@ function kbstats.summary(now)
     end
 
     local year_books = kbstats.getBooksThisYear(os.date("%Y", now))
-    local pct = daily_goal_seconds > 0 and math.floor(today_seconds / daily_goal_seconds * 100) or 0
-    if pct > 100 then pct = 100 end
+    local pct = nil
+    if daily_goal_seconds and daily_goal_seconds > 0 then
+        pct = math.floor(today_seconds / daily_goal_seconds * 100)
+        if pct > 100 then pct = 100 end
+    end
 
     return {
         today_seconds = today_seconds,

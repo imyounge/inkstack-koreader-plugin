@@ -2022,35 +2022,58 @@ function kbpages.buildStatsSummaryWidget(menu, summary)
     summary = summary or kbstats.summary()
     local w = (menu and menu.layout_w or Screen:getWidth()) - px(28)
     if w < px(120) then w = px(120) end
+    local today_text
+    if summary.daily_goal_minutes then
+        today_text = T(_("今日阅读 %1 / %2 分钟"), kbstats.formatMinutes(summary.today_seconds), summary.daily_goal_minutes)
+    else
+        today_text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds))
+    end
     local line1 = TextWidget:new{
-        text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds)),
+        text = today_text,
         face = Font:getFace("cfont", 22),
         bold = true,
     }
-    local line2 = TextWidget:new{
-        text = T(_("目标 %1 分钟/天 · 今年读完 %2/%3 本"),
-            summary.daily_goal_minutes, summary.year_count, summary.yearly_goal),
-        face = Font:getFace("cfont", 12),
-        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
-    }
-    local bar = ProgressWidget:new{
-        width = w, height = px(7),
-        margin_h = 1, margin_v = 1, radius = px(3), bordersize = 1,
-        bordercolor = Blitbuffer.COLOR_BLACK,
-        bgcolor = Blitbuffer.COLOR_GRAY_E,
-        fillcolor = Blitbuffer.COLOR_BLACK,
-        percentage = (summary.today_pct or 0) / 100,
-    }
+    local group = VerticalGroup:new{ align = "left", line1 }
+    local line2_text
+    if summary.daily_goal_minutes and summary.yearly_goal then
+        line2_text = T(_("每日目标 %1 分钟/天 · 今年读完 %2/%3 本"),
+            summary.daily_goal_minutes, summary.year_count, summary.yearly_goal)
+    elseif summary.daily_goal_minutes then
+        line2_text = T(_("每日目标 %1 分钟/天 · 今年读完 %2 本"), summary.daily_goal_minutes, summary.year_count)
+    elseif summary.yearly_goal then
+        line2_text = T(_("年度目标：今年读完 %1/%2 本"), summary.year_count, summary.yearly_goal)
+    end
+    if line2_text then
+        group[#group + 1] = VerticalSpan:new{ width = px(3) }
+        group[#group + 1] = TextWidget:new{
+            text = line2_text,
+            face = Font:getFace("cfont", 12),
+            fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+        }
+    end
+    if summary.daily_goal_minutes then
+        group[#group + 1] = VerticalSpan:new{ width = px(6) }
+        group[#group + 1] = ProgressWidget:new{
+            width = w, height = px(7),
+            margin_h = 1, margin_v = 1, radius = px(3), bordersize = 1,
+            bordercolor = Blitbuffer.COLOR_BLACK,
+            bgcolor = Blitbuffer.COLOR_GRAY_E,
+            fillcolor = Blitbuffer.COLOR_BLACK,
+            percentage = (summary.today_pct or 0) / 100,
+        }
+    end
     local dots = {}
     for _, d in ipairs(summary.week or {}) do
         dots[#dots + 1] = tostring(d.label or "") .. (d.done and "●" or "○")
     end
-    local line3 = TextWidget:new{
+    group[#group + 1] = VerticalSpan:new{ width = px(6) }
+    group[#group + 1] = TextWidget:new{
         text = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
         face = Font:getFace("cfont", 13),
         bold = true,
     }
-    local line4 = TextWidget:new{
+    group[#group + 1] = VerticalSpan:new{ width = px(2) }
+    group[#group + 1] = TextWidget:new{
         text = table.concat(dots, "  "),
         face = Font:getFace("cfont", 13),
         fgcolor = Blitbuffer.COLOR_DARK_GRAY,
@@ -2061,26 +2084,25 @@ function kbpages.buildStatsSummaryWidget(menu, summary)
         padding_left = px(12), padding_right = px(12),
         color = Blitbuffer.COLOR_GRAY_D,
         background = Blitbuffer.COLOR_WHITE,
-        VerticalGroup:new{
-            align = "left",
-            line1,
-            VerticalSpan:new{ width = px(3) },
-            line2,
-            VerticalSpan:new{ width = px(6) },
-            bar,
-            VerticalSpan:new{ width = px(6) },
-            line3,
-            VerticalSpan:new{ width = px(2) },
-            line4,
-        },
+        group,
     }
 end
 
 function kbpages.buildStatsHomeWidget(menu)
     local summary = kbstats.summary()
-    local text = T(_("今日阅读 %1 · 连续 %2 天 · 今年读完 %3/%4 本"),
-        kbstats.formatMinutes(summary.today_seconds),
-        summary.streak or 0, summary.year_count or 0, summary.yearly_goal or 0)
+    local today_text
+    if summary.daily_goal_minutes then
+        today_text = T(_("今日阅读 %1/%2 分钟"), kbstats.formatMinutes(summary.today_seconds), summary.daily_goal_minutes)
+    else
+        today_text = T(_("今日阅读 %1"), kbstats.formatMinutes(summary.today_seconds))
+    end
+    local year_text
+    if summary.yearly_goal then
+        year_text = T(_("今年读完 %1/%2 本"), summary.year_count or 0, summary.yearly_goal)
+    else
+        year_text = T(_("今年读完 %1 本"), summary.year_count or 0)
+    end
+    local text = T(_("%1 · 连续 %2 天 · %3"), today_text, summary.streak or 0, year_text)
     local w = (menu and menu.layout_w or Screen:getWidth()) - px(36)
     return TextBoxWidget:new{
         text = text,
@@ -2118,7 +2140,9 @@ function kbpages.showStats(plugin)
     }
     entries[#entries + 1] = {
         kind = "header",
-        text = T(_("今年读完的图书（%1/%2）"), summary.year_count, summary.yearly_goal),
+        text = summary.yearly_goal
+            and T(_("今年读完的图书（%1/%2）"), summary.year_count, summary.yearly_goal)
+            or T(_("今年读完的图书（%1 本）"), summary.year_count),
     }
     if summary.year_count == 0 then
         entries[#entries + 1] = {
@@ -2137,7 +2161,7 @@ function kbpages.showStats(plugin)
     end
     local grid
     grid = KbGrid:new{
-        title = T(_("%1 · 阅读目标"), kbsettings.getShelfName()),
+        title = T(_("%1 · 阅读统计"), kbsettings.getShelfName()),
         subtitle = T(_("连续阅读 %1 天 · 本周 %2 天"), summary.streak or 0, summary.week_active or 0),
         item_table = entries,
         view_mode = "grid",
@@ -2160,11 +2184,13 @@ function kbpages.showStatsMenu(plugin, grid)
     local summary = kbstats.summary()
     local dialog
     dialog = ButtonDialog:new{
-        title = T(_("%1 · 阅读目标设置"), kbsettings.getShelfName()),
+        title = T(_("%1 · 阅读统计与目标"), kbsettings.getShelfName()),
         buttons = {
             {
                 {
-                    text = T(_("每日目标：%1 分钟…"), summary.daily_goal_minutes),
+                    text = summary.daily_goal_minutes
+                        and T(_("每日目标：%1 分钟…"), summary.daily_goal_minutes)
+                        or _("每日目标：未设置…"),
                     callback = function()
                         UIManager:close(dialog)
                         if plugin and plugin.showStatsGoalDialog then
@@ -2177,7 +2203,9 @@ function kbpages.showStatsMenu(plugin, grid)
             },
             {
                 {
-                    text = T(_("年度目标：%1 本…"), summary.yearly_goal),
+                    text = summary.yearly_goal
+                        and T(_("年度目标：%1 本…"), summary.yearly_goal)
+                        or _("年度目标：未设置…"),
                     callback = function()
                         UIManager:close(dialog)
                         if plugin and plugin.showStatsGoalDialog then
@@ -2251,7 +2279,7 @@ function kbpages.showHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读目标与统计…"),
+                    text = _("阅读统计与目标…"),
                     callback = function()
                         UIManager:close(dialog)
                         kbpages.showStats(plugin)
@@ -3631,6 +3659,24 @@ function kbpages.devAuto(plugin, action)
                 "yearly_goal=" .. tostring(s.yearly_goal),
                 "books=" .. table.concat(names, " | "))
             next_step(0.6)
+            return
+        elseif kind == "goal" then
+            local gk, gv = tostring(arg):match("^(%w+):(.*)$")
+            local n = tonumber(gv)
+            if n and n <= 0 then n = nil end
+            if gk == "daily" then
+                kbstats.setDailyGoalMinutes(n)
+            elseif gk == "yearly" then
+                kbstats.setYearlyGoalBooks(n)
+            end
+            logger.info("KavitaBooks: devAuto goal", tostring(gk), "daily=" .. tostring(kbstats.getDailyGoalMinutes()), "yearly=" .. tostring(kbstats.getYearlyGoalBooks()))
+            next_step(0.4)
+            return
+        elseif kind == "goaldlg" then
+            if plugin and plugin.showStatsGoalDialog then
+                plugin:showStatsGoalDialog(arg == "yearly" and "yearly" or "daily")
+            end
+            next_step(1.0)
             return
         elseif kind == "shelfname" then
             kbsettings.setShelfName(arg)
