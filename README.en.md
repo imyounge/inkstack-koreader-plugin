@@ -56,6 +56,16 @@ Assistants that support Agent Skills can also copy `skills/install-kavita-books-
 
 Open the shelf's `≡` menu → **Settings**. The plugin ships with no server address.
 
+### Supported backends
+
+| Backend | Book source | Progress | Tested |
+| --- | --- | --- | --- |
+| **Kavita** | Kavita preset | Follow source (Kavita's built-in kosync) | Primary target |
+| **Grimmory** | Generic OPDS: `http://<host>:3012/api/v1/opds` | Standard kosync: `http://<host>:3012/api/koreader` | End-to-end on v3.6.0 |
+| **Any WebDAV** (NAS / SFTPGo / rclone / WsgiDAV…) | WebDAV | Follow source uses WebDAV progress file v1, or configure standard kosync | WsgiDAV / rclone tested |
+| **Standalone kosync server** | — | Standard kosync (same protocol as KOReader's Progress sync) | Tested against Grimmory `/api/koreader` |
+| **Other OPDS 1.2 servers** (calibre-web, Komga…) | Generic OPDS | Most have no built-in kosync; point to a standalone kosync server | Should work, untested; OPDS 2.0 (JSON) not supported |
+
 ### 1. Book source (pick one)
 
 | Source | Best for | What you fill in | What you get |

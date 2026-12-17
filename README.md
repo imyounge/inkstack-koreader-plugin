@@ -56,6 +56,16 @@
 
 入口：书架左上 `≡` → **设置**。插件不内置任何服务器地址。
 
+### 兼容后端
+
+| 后端 | 书源怎么选 | 进度怎么办 | 实测情况 |
+| --- | --- | --- | --- |
+| **Kavita** | Kavita 预设 | 跟随书源即可（Kavita 内置 kosync） | 主力支持 |
+| **Grimmory** | 通用 OPDS：`http://<主机>:3012/api/v1/opds` | 标准 kosync：`http://<主机>:3012/api/koreader` | v3.6.0 端到端实测 |
+| **任意 WebDAV**（NAS / SFTPGo / rclone / WsgiDAV 等） | WebDAV | 跟随书源走 WebDAV 进度文件 v1，或另配标准 kosync | WsgiDAV / rclone 实测 |
+| **独立 kosync 服务** | — | 标准 kosync（与 KOReader 自带 Progress sync 同协议） | 以 Grimmory `/api/koreader` 实测 |
+| **其它 OPDS 1.2 服务**（calibre-web、Komga 等） | 通用 OPDS | 多数无内置 kosync，可另配标准 kosync 服务 | 理论可用，未实测；不支持 OPDS 2.0（JSON） |
+
 ### 1. 书源（三选一）
 
 | 书源 | 适合谁 | 需要填写 | 能得到什么 |
