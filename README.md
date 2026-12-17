@@ -43,6 +43,14 @@
 
 首次打开插件会进入设置页，填写你的 Kavita 服务器地址和 API Key。插件不内置任何服务器地址。
 
+### 用 AI 助手安装（Agent Skill）
+
+仓库内置安装 Skill：[`skills/install-kavita-books-koreader/SKILL.md`](skills/install-kavita-books-koreader/SKILL.md)。把下面的提示词发给能访问 KOReader 数据目录（USB 挂载 / SSH / adb / 本机目录）的 AI 助手即可自动完成下载、校验与安装：
+
+> 请读取并严格按 `https://raw.githubusercontent.com/imyounge/kavita-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md` 的步骤，帮我安装/更新 KOReader 上的 Kavita Books 插件。KOReader 数据目录：<填写路径，或让助手探测>。
+
+支持 Agent Skills 的助手也可以直接把 `skills/install-kavita-books-koreader/` 复制到自己的 skills 目录。Skill 只从官方更新清单下载并逐个校验 SHA-256，会备份旧版插件目录并验证安装结果，不会改动你的设置、书籍或其他插件。
+
 ## 使用
 
 - 入口：KOReader 文件管理器顶部菜单的 **三本书的书架图标**（位于「搜索」和「主菜单」之间）；旧版 KOReader 会自动回退为「搜索」标签页里的 **Kavita 书架**。
