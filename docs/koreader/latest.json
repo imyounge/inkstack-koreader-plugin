@@ -4,10 +4,10 @@
   "name": "Kavita Books (KOReader)",
   "version": "1.3.2",
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-17T16:02:38+08:00",
+  "published_at": "2026-12-17T16:14:54+08:00",
   "notes": "新增「读完一话」提示：从 Kavita 系列打开的书籍翻到文末再翻页时，弹出「接着看下一话 / 退出」；下一话未下载会自动下载并打开，切换章节沿用原书架返回位置，读完后可退回 Kavita 书架；已到最后一话时提供「退出到书架 / 留在此页」。",
   "files_base": "files/1.3.2",
-  "total_size": 321717,
+  "total_size": 321736,
   "files": [
     {
       "path": "_meta.lua",
@@ -66,8 +66,8 @@
     },
     {
       "path": "kbupdate.lua",
-      "size": 16999,
-      "sha256": "6bb00421237f1cd82a9748fa28ee30819ae9158d52f7ddc33e0c28888faf24f0"
+      "size": 17018,
+      "sha256": "3c23e768666990f1f25efeb9be0fb27d6030167a93be690d7976f0cf4cc3b4bb"
     },
     {
       "path": "main.lua",
@@ -86,6 +86,6 @@
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 82953,
-  "zip_sha256": "4ae42fbf29c88476852897e213be705f5b60845da4013fd9ff7c58724c386aa0"
+  "zip_size": 82958,
+  "zip_sha256": "d01e469af5a7e20b120ab275971d6c351ac8b873ae6232e6ea98b54e8b6547f4"
 }

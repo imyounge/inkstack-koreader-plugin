@@ -1,11 +1,23 @@
 # Kavita Books — KOReader 插件
 
+[中文](README.md) | [English](README.en.md)
+
 在 KOReader 里浏览 Kavita 书架：封面网格 / 列表、搜索与筛选、排序、卷册下载、阅读进度展示，以及插件自更新。
 
 > **项目状态**
 > - 非 Kavita / KOReader 官方项目，与二者没有隶属关系。
 > - 个人自用、实验性开源项目；代码与文档主要由 AI 辅助生成，按「现状」提供，不附带任何担保，也不承诺持续维护或回应 Issue。
 > - 使用前请自行审阅代码，并自行承担自行更新（下载并替换插件文件）带来的风险。
+
+## 界面截图
+
+> 截图来自真实 KOReader 界面；为保护隐私，书架内容已做模糊处理，设置页下载目录使用通用示例路径 `/mnt/us/books/Kavita`。
+
+| 首页（网格封面） | 首页（列表） | 书架排序 |
+| --- | --- | --- |
+| ![首页网格](docs/screenshots/home-grid.jpg) | ![首页列表](docs/screenshots/home-list.jpg) | ![书架排序](docs/screenshots/sort-menu.jpg) |
+| **设置页** | **读完一话提示** | **插件自更新** |
+| ![设置页](docs/screenshots/settings.jpg) | ![读完一话提示](docs/screenshots/chapter-prompt.jpg) | ![插件自更新](docs/screenshots/update-progress.jpg) |
 
 ## 功能
 
@@ -23,7 +35,7 @@
 
 ## 安装
 
-1. 下载 `kavitabooks-koreader-plugin.zip`（仓库内 `docs/koreader/`；如果 Releases 中提供了附件，也可从 Releases 下载）。
+1. 下载 `kavitabooks-koreader-plugin.zip`（[GitHub Releases](https://github.com/imyounge/kavita-koreader-plugin/releases) 附件，或仓库内 `docs/koreader/`）。
 2. 解压后把整个 `kavitabooks.koplugin` 文件夹放到 KOReader 的 `plugins` 目录。
 3. 重启 KOReader。
 
@@ -43,7 +55,7 @@
 - 更新前会按 `latest.json` 逐个校验文件大小与 SHA-256，全部通过后替换插件文件；替换失败会尽量回滚，更新完成后重启 KOReader 生效。
 - 默认更新清单：
 
-  `https://imyounge.github.io/asd/koreader/latest.json`
+  `https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json`
 
 - 更新源只允许 HTTPS；更新请求不携带 Kavita API Key 或 Cookie。高级用户可在 KOReader 设置文件 `kavitabooks.lua` 中用 `update_url` 覆盖默认地址。
 
@@ -58,9 +70,9 @@
 - 自更新只替换清单中列出的文件，不删除旧版本多余文件；极端中断情况下可用新 zip 覆盖重装。
 - 阅读进度来自 KOReader sidecar 与可选 REST 字段；不修改书籍文件本身。
 
-## 发布（GitHub Pages）
+## 发布（GitHub Pages / Releases）
 
-仓库使用 `main` 分支的 `/docs` 目录作为 GitHub Pages 静态站点：
+仓库使用 `main` 分支的 `/docs` 目录作为 GitHub Pages 静态站点，并通过 GitHub Actions 在推送 `v*` tag 时自动创建 Release。
 
 1. 修改 `kavitabooks.koplugin/main.lua` 中的 `PLUGIN_VERSION`。
 2. 运行发布脚本：
@@ -75,9 +87,9 @@
    - `docs/koreader/files/<version>/...`
    - `docs/koreader/kavitabooks-koreader-plugin.zip`
 
-3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.3.2`）。
+3. 提交并推送到 `main`，同时推送对应的版本 tag（如 `v1.3.2`）。tag 推送后，`.github/workflows/release.yml` 会重新构建并创建 GitHub Release，附上更新清单与安装 zip。
 4. 在 GitHub 仓库 **Settings → Pages** 中选择 **Deploy from a branch**，分支选 `main`、目录选 `/docs`。
-5. 如需要手动安装包镜像，可在 GitHub Releases 中附上 `docs/koreader/kavitabooks-koreader-plugin.zip`。
+5. 如需手动发布，也可在 GitHub Releases 中直接上传 `docs/koreader/kavitabooks-koreader-plugin.zip` 和 `docs/koreader/latest.json`。
 
 如果以后修改仓库名，GitHub Pages 的默认地址也会变化；需要同步修改 `kavitabooks.koplugin/kbupdate.lua` 中的 `DEFAULT_MANIFEST_URL`，重新运行发布脚本并推送新版本，旧版本客户端需要手动安装一次新包才能切换到新更新地址。
 

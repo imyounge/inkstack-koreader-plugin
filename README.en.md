@@ -1,0 +1,100 @@
+# Kavita Books — KOReader Plugin
+
+[中文](README.md) | [English](README.en.md)
+
+Browse your Kavita library inside KOReader: cover grid / list views, search and filters, sorting, volume downloads, reading-progress display, and plugin self-updates.
+
+> **Project status**
+> - Unofficial project; not affiliated with Kavita or KOReader.
+> - Personal, experimental open-source project. The code and documentation were written largely with AI assistance and are provided "as is", without warranty of any kind and without any commitment to ongoing maintenance or issue support.
+> - Please review the code before use, and use self-updates (downloading and replacing plugin files) at your own risk.
+
+## Screenshots
+
+> Screenshots are from the real KOReader UI. Library content has been blurred for privacy, and the download folder in the settings screenshot uses the generic example path `/mnt/us/books/Kavita`.
+
+| Home (cover grid) | Home (list) | Bookshelf sorting |
+| --- | --- | --- |
+| ![Home grid](docs/screenshots/home-grid.jpg) | ![Home list](docs/screenshots/home-list.jpg) | ![Bookshelf sorting](docs/screenshots/sort-menu.jpg) |
+| **Settings** | **End-of-chapter prompt** | **Plugin self-update** |
+| ![Settings](docs/screenshots/settings.jpg) | ![End-of-chapter prompt](docs/screenshots/chapter-prompt.jpg) | ![Plugin self-update](docs/screenshots/update-progress.jpg) |
+
+## Features
+
+- Library browsing: Recent reading / Recently added on the home screen, plus library, series, and volume pages; supports both grid and list views.
+- Smart sorting: defaults to "downloaded + recently read", with multiple sort modes on the home screen, library pages, and volume pages. Choices are remembered.
+- Custom library ordering; reading progress is shown on covers and in lists (based on local KOReader sidecars and optional Kavita REST progress).
+- Cloud status badges: undownloaded items show a cloud icon, downloaded items show a cloud with a check mark, and multi-volume series show how many volumes are downloaded.
+- Tap a volume to download and open it automatically; download progress, cancellation, integrity checks, and failure cleanup are included.
+- Long-press to enter multi-select and batch-delete local downloads; settings can clear local storage, cover cache, and leftover temporary files.
+- Optional Kavita REST API: when available, provides richer progress and timestamp fields; otherwise automatically falls back to OPDS and local sorting.
+- Returns to the Kavita bookshelf after closing a book and restores the previous page and scroll / page position.
+- When you reach the end of a volume from a Kavita series, a prompt offers "Read next volume / Exit"; if the next volume is not downloaded, it is downloaded first and then opened.
+- Settings include manual update checks and self-updates; automatic checks run at most once every 24 hours and only notify, never install silently.
+- Uses only official KOReader plugin APIs; does not modify the KOReader core. Works with KOReader on desktop, Android, iOS, and jailbroken Kindle devices.
+
+## Installation
+
+1. Download `kavitabooks-koreader-plugin.zip` from the [GitHub Releases](https://github.com/imyounge/kavita-koreader-plugin/releases) assets, or from `docs/koreader/` in this repository.
+2. Extract it and place the entire `kavitabooks.koplugin` folder in KOReader's `plugins` directory.
+3. Restart KOReader.
+
+On first launch, the plugin opens its settings page. Enter your Kavita server address and API key. No server address is bundled with the plugin.
+
+## Usage
+
+- Entry point: the **bookmark icon** in the KOReader file manager top bar (between Search and the main menu). On older KOReader versions, the plugin automatically falls back to **Kavita Bookshelf** inside the Search tab.
+- Settings: Kavita server and API key, download folder, Kavita REST API toggle and status, plugin updates, return-to-bookshelf behavior after closing a book, local storage, and reading-progress sync information.
+- Reading-progress sync is handled by KOReader's built-in Progress sync (kosync); the plugin itself does not upload reading data.
+- Detailed UI and interaction notes are available in the plugin's "Security notes / About" page.
+
+## Plugin Updates
+
+- Manual check: tap `≡` at the top-left of the bookshelf → **Settings** → **Check for updates**.
+- Automatic check: runs when the bookshelf is opened, at most once every 24 hours per device. New versions are only announced, never installed automatically.
+- Before updating, the plugin validates each file's size and SHA-256 against `latest.json`. Files are replaced only after all checks pass; failures are rolled back where possible. Restart KOReader after the update completes.
+- Default update manifest:
+
+  `https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json`
+
+- The update source must use HTTPS; update requests never include the Kavita API key or cookies. Advanced users can override the default address with `update_url` in KOReader's `kavitabooks.lua` settings file.
+
+> Self-update downloads and replaces local plugin code. Only use an update source you trust, and make sure its HTTPS certificate is valid.
+
+## Compatibility and Known Limitations
+
+- The minimum KOReader version listed in `latest.json` is `v2020.01`. Testing has been done on newer KOReader versions; please verify UI scaling and font rendering on other devices.
+- When REST is unavailable, the plugin uses pure OPDS. Some sort modes require fetching all pages before sorting locally, which may be slow on very large libraries the first time.
+- Title A→Z / Z→A sorting compares UTF-8 byte order; pinyin sorting is not currently supported for Chinese titles.
+- The return position after closing a book is kept only in KOReader process memory and is lost after a restart.
+- Self-update replaces only the files listed in the manifest and does not remove obsolete files from older versions. In case of severe interruption, reinstall from the latest zip.
+- Reading progress comes from KOReader sidecars and optional REST fields; book files themselves are not modified.
+
+## Release Process (GitHub Pages / Releases)
+
+This repository serves `main`'s `/docs` directory as a GitHub Pages static site and automatically creates a GitHub Release when a `v*` tag is pushed.
+
+1. Update `PLUGIN_VERSION` in `kavitabooks.koplugin/main.lua`.
+2. Run the release script:
+
+   ```bash
+   python3 kavitabooks.koplugin/scripts/release_koreader.py
+   ```
+
+   It generates:
+
+   - `docs/koreader/latest.json`
+   - `docs/koreader/files/<version>/...`
+   - `docs/koreader/kavitabooks-koreader-plugin.zip`
+
+3. Commit and push to `main`, and push the matching version tag (for example `v1.3.2`). Pushing the tag triggers `.github/workflows/release.yml`, which rebuilds the artifacts and creates a GitHub Release with the manifest and installation zip attached.
+4. In **Settings → Pages**, select **Deploy from a branch**, branch `main`, folder `/docs`.
+5. For a manual release, upload `docs/koreader/kavitabooks-koreader-plugin.zip` and `docs/koreader/latest.json` directly in GitHub Releases.
+
+If the repository is renamed later, the default GitHub Pages URL changes as well. Update `DEFAULT_MANIFEST_URL` in `kavitabooks.koplugin/kbupdate.lua`, rerun the release script, and push a new version. Existing installations must install the new package manually once to switch to the new update URL.
+
+## License
+
+Licensed under [GNU AGPL v3.0 or later](LICENSE).
+
+Third-party components and reference implementations retain their respective licenses. This project does not include the source code of Kavita or KOReader.

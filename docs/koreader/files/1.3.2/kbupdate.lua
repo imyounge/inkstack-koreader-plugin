@@ -26,7 +26,7 @@ local kbsettings = require("kbsettings")
 
 local kbupdate = {}
 
-kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/asd/koreader/latest.json"
+kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/kavita-koreader-plugin/koreader/latest.json"
 
 local MAX_MANIFEST_BYTES = 512 * 1024
 local MAX_FILES = 100
