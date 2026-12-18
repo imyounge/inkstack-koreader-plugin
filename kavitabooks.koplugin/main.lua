@@ -34,9 +34,9 @@ local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
 local kboffline = require("kboffline")
 
-local PLUGIN_VERSION = "0.1.0"
+local PLUGIN_VERSION = "0.1.1"
 -- 清单 version_code 单调递增，与 0.x 版本号数字无关；比较升级优先看该整数。
-local PLUGIN_VERSION_CODE = 3
+local PLUGIN_VERSION_CODE = 4
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -1178,11 +1178,11 @@ function KavitaBooks:showUpdateDialog(on_back)
         end
         kbsettings.setUpdateLastCheck(os.time())
         if not res.newer then
-            -- 切回稳定版但当前 Nightly 的 version_code 更高：不降级，提示等下一个稳定版自动切回
+            -- 切回稳定版但当前 Nightly 的 version_code 更高：不降级；下一个稳定版发布后由「检查更新」提示升级
             local text
             if kbsettings.getUpdateChannel() ~= kbupdate.CHANNEL_NIGHTLY
                 and tostring(PLUGIN_VERSION):find("%-nightly%.") then
-                text = _("当前为 Nightly 版本，版本号高于稳定版；下一个稳定版发布后会自动切换回稳定版。")
+                text = _("当前为 Nightly 版本，版本号高于稳定版，插件不会降级安装；下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）。想立即回到当前稳定版，需要手动用稳定版 zip 重装插件（设置、阅读进度与已下载书籍不受影响）。")
             else
                 text = T(_("已是最新版本（v%1）"), PLUGIN_VERSION)
             end
@@ -1463,7 +1463,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
                     else
                         local dlg
                         dlg = ConfirmBox:new{
-                            text = _("Nightly 尝鲜版跟随 main 分支自动构建，可能不稳定或包含未完成改动；可随时切回稳定版。\n\n切换到 Nightly 尝鲜通道？"),
+                            text = _("Nightly 尝鲜版跟随 main 分支自动构建，可能不稳定或包含未完成改动。\n\n请注意：\n1. 切回稳定通道不会降级：当前 Nightly 版本号高于稳定版，插件不会安装更旧的稳定版，会继续保留当前 Nightly 版本；\n2. 下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）；\n3. 想立即回到当前稳定版，需要手动用稳定版 zip 重装插件（覆盖插件目录后重启 KOReader）；插件设置、阅读进度与已下载书籍不受影响。\n\n切换到 Nightly 尝鲜通道？"),
                             ok_text = _("切换"),
                             cancel_text = _("取消"),
                             ok_callback = function()
