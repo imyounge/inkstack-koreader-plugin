@@ -18,9 +18,11 @@ InkStack puts browse → download → read → continue into one KOReader plugin
 
 ## Highlights
 
+- **Bilingual UI**: follows the system language — Chinese on Chinese systems, English on other systems.
 - **Three book sources**: Kavita preset, generic OPDS, WebDAV — each becomes a cover bookshelf out of the box.
 - **Three progress sources**: follow source, standard kosync, off (local only); WebDAV sources get the built-in WebDAV progress file protocol v1.
 - **Tap to read**: tap a volume to download and open it; download progress, cancel, integrity checks and failure cleanup included; leaving a book returns to the shelf at the same page and scroll position.
+- **Offline-first opening**: without a network, opening the plugin neither forces connectivity nor shows a blocking error; it lists books already downloaded on the device, with an offline notice and “Retry connection”. Once the network is back it returns to the online shelf automatically or on retry; online-only features (remote browsing, search, cloud import, progress sync, update check) show a notice offline, while local reading, settings, statistics and on-device book management keep working.
 - **Shelf experience**: grid / list views, Recent reading / Recently added on the home screen, custom library order, per-page sort modes that are remembered, search and filters.
 - **At-a-glance state**: reading progress and cloud badges on covers and lists (not downloaded / downloaded / downloaded volume count).
 - **Keep reading next**: reaching the end of a volume offers “Read next volume / Exit”; the next volume follows series order and is downloaded first if needed.
@@ -43,7 +45,7 @@ InkStack puts browse → download → read → continue into one KOReader plugin
 
 1. Download `kavitabooks-koreader-plugin.zip` from the [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) assets (or from `docs/koreader/` in the repository).
 2. Unzip it and copy the whole `kavitabooks.koplugin` folder into KOReader's `plugins` directory.
-3. Restart KOReader and tap the **three-books bookshelf icon** in the file manager top bar (between Search and Main menu; older KOReader falls back to a bookshelf entry in the Search tab, labelled with the current shelf name). The settings page opens on first launch.
+3. Restart KOReader and tap the **bookshelf icon — three staggered books with a small vermilion seal at the lower right** in the file manager top bar (between Search and Main menu; older KOReader falls back to a bookshelf entry in the Search tab, labelled with the current shelf name). The settings page opens on first launch.
 
 ### Install with an AI assistant (Agent Skill)
 
