@@ -122,6 +122,7 @@ local function is_temp_or_hidden(name)
     if name:sub(1, 1) == "." then return true end
     if name:match("%.part$") or name:match("%.tmp$") then return true end
     if name:match("%.sdr$") then return true end
+    if name:match("%.bak$") then return true end -- replaceFile 备份残留：不是一本书，不进本机书列表
     return false
 end
 

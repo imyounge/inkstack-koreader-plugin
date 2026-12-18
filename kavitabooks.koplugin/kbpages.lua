@@ -1118,9 +1118,10 @@ function kbpages.localCount(title)
     local ok, iter, state = pcall(lfs.dir, dir)
     if not ok then return 0 end
     for name in iter, state do
-        -- 忽略隐藏文件（.DS_Store 等）与临时文件（.part/.tmp），只统计真正可读的本地书
+        -- 忽略隐藏文件（.DS_Store 等）、临时文件（.part/.tmp）与 replaceFile 备份（.bak），只统计真正可读的本地书
         if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "."
-            and not name:match("%.part$") and not name:match("%.tmp$") then
+            and not name:match("%.part$") and not name:match("%.tmp$")
+            and not name:match("%.bak$") then
             local full = dir .. "/" .. name
             if lfs.attributes(full, "mode") == "file" and kbpages.isValidLocalFile(full) then
                 n = n + 1
@@ -1218,7 +1219,7 @@ function kbpages.downloadStats()
             local attr = lfs.attributes(p)
             if attr and attr.mode == "file" then
                 if name:sub(1, 1) ~= "." and not name:match("%.part$") and not name:match("%.tmp$")
-                    and kbpages.isValidLocalFile(p) then
+                    and not name:match("%.bak$") and kbpages.isValidLocalFile(p) then
                     files = files + 1
                     bytes = bytes + (attr.size or 0)
                 end
@@ -1899,7 +1900,8 @@ function kbpages.localSeriesStats(title)
     if not ok then return st end
     for name in iter, state do
         if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "."
-            and not name:match("%.part$") and not name:match("%.tmp$") then
+            and not name:match("%.part$") and not name:match("%.tmp$")
+            and not name:match("%.bak$") then
             local full = dir .. "/" .. name
             local attr = lfs.attributes(full)
             if attr and attr.mode == "file" and kbpages.isValidLocalFile(full) then
@@ -2351,7 +2353,8 @@ local function scan_local_reading_records(limit)
             if name ~= "." and name ~= ".." then names[#names + 1] = name end
         end
         for _, name in ipairs(names) do
-            if name:sub(1, 1) ~= "." and not name:match("%.part$") and not name:match("%.tmp$") then
+            if name:sub(1, 1) ~= "." and not name:match("%.part$") and not name:match("%.tmp$")
+                and not name:match("%.bak$") then
                 local full = dir .. "/" .. name
                 local attr = lfs.attributes(full)
                 if attr and attr.mode == "file" then

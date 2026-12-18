@@ -204,7 +204,7 @@ function kbcloud.cloudLocalDir()
     return kbsettings.getDownloadDir() .. "/" .. safe_component("云端导入", "KavitaCloud", 100)
 end
 
--- 扫描本机云端导入目录，返回 docHash → 本地路径 映射（忽略 .part/.tmp/隐藏/.sdr）
+-- 扫描本机云端导入目录，返回 docHash → 本地路径 映射（忽略 .part/.tmp/隐藏/.sdr/.bak）
 function kbcloud.scanLocalHashes(force)
     if local_hash_cache and not force then return local_hash_cache end
     local map = {}
@@ -222,7 +222,7 @@ function kbcloud.scanLocalHashes(force)
     for name in iter, state do
         if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "."
             and not name:match("%.part$") and not name:match("%.tmp$")
-            and not name:match("%.sdr$") then
+            and not name:match("%.sdr$") and not name:match("%.bak$") then
             local full = dir .. "/" .. name
             if lfs.attributes(full, "mode") == "file" then
                 local hash

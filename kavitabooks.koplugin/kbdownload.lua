@@ -73,7 +73,7 @@ function kbdownload.is_valid_file(path, ext)
     return ok, why
 end
 
--- 扫描下载目录内有效书籍的 docHash（partialMD5）→ 路径映射；忽略临时 / 隐藏 / sidecar 文件。
+-- 扫描下载目录内有效书籍的 docHash（partialMD5）→ 路径映射；忽略临时 / 隐藏 / sidecar / .bak 备份文件。
 -- 两层目录（与本机书籍枚举口径一致）；只走本机文件系统，不发起网络请求。
 function kbdownload.scanDirHashes(dir)
     local map = {}
@@ -94,7 +94,7 @@ function kbdownload.scanDirHashes(dir)
         for name in iter, state do
             if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "."
                 and not name:match("%.part$") and not name:match("%.tmp$")
-                and not name:match("%.sdr$") then
+                and not name:match("%.sdr$") and not name:match("%.bak$") then
                 local full = d .. "/" .. name
                 local attr = lfs.attributes(full)
                 if attr then
