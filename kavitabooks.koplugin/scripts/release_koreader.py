@@ -34,6 +34,24 @@ DEFAULT_NOTES = "Bug fixes and security hardening."
 DEFAULT_NIGHTLY_NOTES = "Nightly build from the main branch; may be unstable."
 VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)(?:-nightly\.(\d{8}))?$")
 
+# 与客户端 kbupdate.lua 的 `valid_plugin_file_path`（暴露为 `kbupdate.isValidPluginFilePath`）
+# 同款两条路径白名单：根目录 *.lua，或 icons/*.svg；禁止 .. / 绝对路径 / 隐藏文件 /
+# locale/ 等任何其它目录。生成清单前必须逐条匹配，否则拒绝出包（与客户端校验同口径）。
+ROOT_LUA_RE = re.compile(r"^[A-Za-z0-9_-]+\.lua$")
+ICONS_SVG_RE = re.compile(r"^icons/[A-Za-z0-9_-]+\.svg$")
+
+
+def is_allowed_plugin_path(rel: str) -> bool:
+    return bool(ROOT_LUA_RE.match(rel) or ICONS_SVG_RE.match(rel))
+
+
+def assert_allowed_paths(entries: list[tuple[str, Path]]) -> None:
+    bad = [rel for rel, _ in entries if not is_allowed_plugin_path(rel)]
+    if bad:
+        for rel in bad:
+            print(f"非法清单路径（不在客户端白名单内）: {rel}", file=sys.stderr)
+        raise SystemExit("更新清单包含非法文件路径: " + ", ".join(bad))
+
 
 def read_changelog_notes(version: str) -> str | None:
     """Read the matching CHANGELOG section so release notes never go stale."""
@@ -84,11 +102,6 @@ def collect_plugin_files() -> list[tuple[str, Path]]:
         for p in sorted(icons_dir.iterdir(), key=lambda x: x.name):
             if p.is_file() and p.suffix == ".svg" and not p.name.startswith("."):
                 entries.append((f"icons/{p.name}", p))
-    locale_dir = PLUGIN_DIR / "locale"
-    if locale_dir.is_dir():
-        for p in sorted(locale_dir.iterdir(), key=lambda x: x.name):
-            if p.is_file() and p.suffix == ".lua" and not p.name.startswith("."):
-                entries.append((f"locale/{p.name}", p))
     if not entries or not any(rel == "main.lua" for rel, _ in entries):
         raise SystemExit("未找到插件源文件（main.lua）")
     if not any(rel == "kbupdate.lua" for rel, _ in entries):
@@ -221,6 +234,7 @@ def main() -> int:
     args = ap.parse_args()
 
     entries = collect_plugin_files()
+    assert_allowed_paths(entries)
     version = read_version()
     base_version, is_nightly = parse_version(version)
     version_code = read_version_code()
