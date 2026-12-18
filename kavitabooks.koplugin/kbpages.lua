@@ -47,6 +47,7 @@ local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
+local kboffline = require("kboffline")
 
 local kbpages = {}
 kbpages._webdav_dir_cache = {}
@@ -166,6 +167,207 @@ local function forget(widget)
             table.remove(view_stack, i)
         end
     end
+end
+
+------------------------------------------------------------------------
+-- 离线优先（本地优先打开）：非阻塞连接判定 + 本地兜底视图 + 后台探测 + 重试
+------------------------------------------------------------------------
+
+-- 后台探测序列号：页面离开 / 手动重试后，旧的在途回调静默失效
+local offline_probe_seq = 0
+
+-- 非阻塞读取当前是否有网络连接（不弹联网确认框、不等待）。
+function kbpages.netIsConnected()
+    return kboffline.checkConnectivity()
+end
+
+-- 在线专属动作离线拦截：离线时点按给出轻提示，不崩溃、不弹栈、不反复报错。
+-- 返回 true 表示放行，false 表示已拦截。
+local function guardOnlineAction(action)
+    if kboffline.shouldBlockOffline(action) then
+        UIManager:show(InfoMessage:new{ text = _("当前离线，联网后可重试"), timeout = 2 })
+        return false
+    end
+    return true
+end
+kbpages.guardOnlineAction = guardOnlineAction
+
+-- 后台探测：延迟约半个探测超时后非阻塞复检；恢复在线则关闭本地兜底页并切到在线视图，
+-- 仍离线则静默保持本地视图（不弹错误、不反复提示）。页面已离开时回调直接丢弃。
+local function scheduleBackgroundProbe(plugin)
+    offline_probe_seq = offline_probe_seq + 1
+    local my = offline_probe_seq
+    UIManager:scheduleIn(kboffline.PROBE_TIMEOUT_SEC * 0.5, function()
+        if my ~= offline_probe_seq then return end -- 已离开页面或已手动重试
+        if not kboffline.checkConnectivity() then return end -- 仍离线：保持本地视图
+        kboffline.markOnline()
+        if not plugin then return end
+        kbpages.closeAll()
+        kbpages.openBookshelf(plugin)
+    end)
+end
+
+-- 手动「重试连接」：走同一非阻塞检测；成功恢复在线并刷新，失败保持本地视图，仅短暂轻提示。
+function kbpages.retryConnectivity(plugin)
+    offline_probe_seq = offline_probe_seq + 1
+    if kboffline.checkConnectivity() then
+        kboffline.markOnline()
+        kbpages.closeAll()
+        kbpages.openBookshelf(plugin)
+    else
+        kboffline.markOffline("manual retry still offline")
+        UIManager:show(InfoMessage:new{ text = _("仍处于离线状态"), timeout = 2 })
+    end
+end
+
+-- 离线空态卡片：友好文案 + 说明；「重试连接」入口在左侧菜单。
+local function offline_empty_widget(menu)
+    local w = (menu and menu.layout_w or Screen:getWidth()) - px(28)
+    if w < px(160) then w = px(160) end
+    local pad_lr = px(14)
+    local inner_w = w - pad_lr * 2 - 2
+    local group = VerticalGroup:new{ align = "center" }
+    group[#group + 1] = TextWidget:new{
+        text = _("当前离线，暂无本地已下载书籍"),
+        face = Font:getFace("cfont", 15),
+        bold = true,
+    }
+    group[#group + 1] = VerticalSpan:new{ width = px(5) }
+    group[#group + 1] = TextBoxWidget:new{
+        text = _("连接网络后可浏览云端书库；已下载的书会保留在本机，可稍后重试连接。"),
+        face = Font:getFace("cfont", 12),
+        width = inner_w,
+        height = math.ceil(text_height_px(12) * 1.35),
+        alignment = "center",
+        fgcolor = Blitbuffer.COLOR_DARK_GRAY,
+        bgcolor = Blitbuffer.COLOR_GRAY_E,
+    }
+    group[#group + 1] = HorizontalSpan:new{ width = inner_w }
+    local card = FrameContainer:new{
+        bordersize = 1, margin = 0, radius = px(8),
+        padding_top = px(14), padding_bottom = px(12),
+        padding_left = pad_lr, padding_right = pad_lr,
+        color = Blitbuffer.COLOR_GRAY_D,
+        background = Blitbuffer.COLOR_GRAY_E,
+        group,
+    }
+    return VerticalGroup:new{
+        align = "center",
+        VerticalSpan:new{ width = px(2) },
+        card,
+    }
+end
+
+-- 离线书架菜单：仅保留本地安全动作 + 重试连接；在线专属入口不在此列出。
+function kbpages.showOfflineMenu(plugin, grid)
+    local dialog
+    dialog = ButtonDialog:new{
+        title = T(_("%1 · 离线"), kbsettings.getShelfName()),
+        buttons = {
+            {
+                {
+                    text = _("重试连接"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages.retryConnectivity(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("阅读统计与目标…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        kbpages.showStats(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("设置…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        plugin:showSettingsDialog(function()
+                            kbpages.closeAll()
+                            kbpages.openBookshelf(plugin)
+                        end)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("关闭"),
+                    callback = function() UIManager:close(dialog) end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+end
+
+-- 离线兜底视图：立即展示本机已下载书籍；无本地书时显示友好空态 + 菜单重试入口。
+function kbpages.showLocalFallback(plugin, opts)
+    opts = opts or {}
+    local view = kboffline.buildLocalView()
+    local entries = view.books
+    local items = {}
+    if #entries == 0 then
+        items[#items + 1] = { kind = "custom", build = function(menu) return offline_empty_widget(menu) end }
+    else
+        for _, e in ipairs(entries) do
+            items[#items + 1] = e
+        end
+    end
+
+    local subtitle = view.subtitle
+
+    local function open_local(item)
+        if not item.local_path or not kbpages.isValidLocalFile(item.local_path) then
+            show_error(_("本地文件不存在或已损坏"))
+            return
+        end
+        local filename = item.local_path:match("([^/]+)$") or item.text
+        local book = {
+            text = item.text,
+            filename = filename,
+            format = (item.format or "epub"):upper(),
+        }
+        local ctx = {
+            series_title = item.text,
+            series_item = { id = item.text, text = item.text },
+            books = { book },
+            index = 1,
+            book = book,
+            label = item.text,
+            generic_opds = false,
+        }
+        kbpages.openLocalFile(plugin, item.local_path, { chapter_context = ctx })
+    end
+
+    local grid = KbGrid:new{
+        title = kbsettings.getShelfName(),
+        subtitle = subtitle,
+        item_table = items,
+        view_mode = kbsettings.getViewMode(),
+        meta_text_cb = function(e)
+            if e and e.kind == "local_read" then return _("本机下载") end
+            return ""
+        end,
+        item_select_cb = function(g, item)
+            if item and item.kind == "local_read" then open_local(item) end
+        end,
+        item_hold_cb = function(g, item)
+            if item and item.local_path then
+                UIManager:show(InfoMessage:new{ text = item.local_path, timeout = 3 })
+            end
+        end,
+        left_button_cb = function(g) kbpages.showOfflineMenu(plugin, g) end,
+        close_cb = function(g) forget(g) end,
+    }
+    remember(grid)
+    push_view({ kind = "offline_local", widget = grid })
+    UIManager:show(grid)
+    kbpages._dev_last_grid = grid
 end
 
 local function push_view(entry)
@@ -1554,44 +1756,41 @@ end
 ------------------------------------------------------------------------
 function kbpages.openBookshelf(plugin)
     local book_type = kbsettings.getBookSourceType()
-    if book_type == "opds" then
-        if not kbsettings.isConfigured() then
-            UIManager:show(InfoMessage:new{
-                text = T(_("请先在设置 → 书源与进度源 中完成「%1」连接配置"), kbsettings.getBookSourceLabel()),
-                timeout = 3,
-            })
-            plugin:showSettingsDialog(function()
-                kbpages.openBookshelf(plugin)
-            end)
-            return
-        end
-        showGenericHome(plugin)
-        return
-    elseif book_type == "webdav" then
-        if not kbsettings.isConfigured() then
-            UIManager:show(InfoMessage:new{
-                text = T(_("请先在设置 → 书源与进度源 中完成「%1」连接配置"), kbsettings.getBookSourceLabel()),
-                timeout = 3,
-            })
-            plugin:showSettingsDialog(function()
-                kbpages.openBookshelf(plugin)
-            end)
-            return
-        end
-        showWebdavHome(plugin)
-        return
-    end
-    if not kbsettings.isConfigured() then
-        UIManager:show(InfoMessage:new{
-            text = _("请先填写 Kavita 服务器地址和 API Key"),
-            timeout = 3,
-        })
-        plugin:showSettingsDialog(function()
+
+    local function openConfiguredHome()
+        if book_type == "opds" then
+            showGenericHome(plugin)
+        elseif book_type == "webdav" then
+            showWebdavHome(plugin)
+        else
             kbpages.showHome(plugin)
+        end
+    end
+
+    if not kbsettings.isConfigured() then
+        local msg
+        if book_type == "opds" or book_type == "webdav" then
+            msg = T(_("请先在设置 → 书源与进度源 中完成「%1」连接配置"), kbsettings.getBookSourceLabel())
+        else
+            msg = _("请先填写 Kavita 服务器地址和 API Key")
+        end
+        UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
+        plugin:showSettingsDialog(function()
+            kbpages.openBookshelf(plugin)
         end)
         return
     end
-    kbpages.showHome(plugin)
+
+    -- 离线优先：无网络时不等待、不弹联网确认框，立即进入本机已下载书籍兜底视图；
+    -- 后台非阻塞探测，恢复在线后自动切到在线书架。
+    if not kboffline.checkConnectivity() then
+        kboffline.markOffline("open bookshelf offline")
+        kbpages.showLocalFallback(plugin)
+        scheduleBackgroundProbe(plugin)
+        return
+    end
+    kboffline.markOnline()
+    openConfiguredHome()
 end
 
 ------------------------------------------------------------------------
@@ -2542,7 +2741,9 @@ showGenericFeed = function(plugin, feed_url, opts)
         if search_template then
             filter_text = _("搜索")
             filter_cb = function()
-                open_generic_search_dialog(plugin, search_template)
+                if guardOnlineAction("search") then
+                    open_generic_search_dialog(plugin, search_template)
+                end
             end
         end
 
@@ -2671,6 +2872,7 @@ function kbpages.showGenericHomeMenu(plugin, grid)
                 {
                     text = _("刷新书架"),
                     callback = function()
+                        if not guardOnlineAction("remote_refresh") then return end
                         UIManager:close(dialog)
                         kbpages._gopds_home_cache = nil
                         kbpages.closeAll()
@@ -2876,7 +3078,9 @@ showGenericHome = function(plugin, opts)
         local home_filter_text, home_filter_cb
         if search_template then
             home_filter_text = _("搜索")
-            home_filter_cb = function() open_generic_search_dialog(plugin, search_template) end
+            home_filter_cb = function()
+                if guardOnlineAction("search") then open_generic_search_dialog(plugin, search_template) end
+            end
         end
         grid = KbGrid:new{
             title = kbsettings.getShelfName(),
@@ -3332,6 +3536,7 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
                 {
                     text = _("刷新书架"),
                     callback = function()
+                        if not guardOnlineAction("remote_refresh") then return end
                         UIManager:close(dialog)
                         kbpages._webdav_home_cache = nil
                         kbpages._webdav_dir_cache = {}
@@ -3469,7 +3674,9 @@ showWebdavHome = function(plugin, opts)
                 reopen_home()
             end,
             cloud_text = _("云端导入"),
-            cloud_cb = function() showCloudImport(plugin, {}) end,
+            cloud_cb = function()
+                if guardOnlineAction("cloud_import") then showCloudImport(plugin, {}) end
+            end,
             meta_text_cb = function(e)
                 if e.kind == "local_read" then return _("本机阅读") end
                 if e.kind == "nav" then return _("目录") end
@@ -4269,6 +4476,7 @@ function kbpages.showHomeMenu(plugin, grid)
                 {
                     text = _("刷新书架"),
                     callback = function()
+                        if not guardOnlineAction("remote_refresh") then return end
                         UIManager:close(dialog)
                         kbpages.closeAll()
                         kbpages.showHome(plugin)
