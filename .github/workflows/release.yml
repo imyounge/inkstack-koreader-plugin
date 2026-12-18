@@ -4,6 +4,18 @@ on:
   push:
     tags:
       - "v*"
+  # 手动重跑已存在的 tag 时使用；force=true 才会允许覆盖与 tag 内产物不一致的线上资产。
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要（重新）发布的 tag，例如 v0.1.1"
+        required: true
+        type: string
+      force:
+        description: "允许用 tag 内产物覆盖与线上不一致的既有 Release 资产（危险，默认关闭）"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -12,10 +24,37 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Resolve tag and force
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            tag="$INPUT_TAG"
+            force="$INPUT_FORCE"
+          else
+            # push（含 Actions 里对 push 事件的「Re-run jobs」）一律不带 force
+            tag="$REF_NAME"
+            force="false"
+          fi
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::tag 必须以 v 开头：$tag"; exit 1 ;;
+          esac
+          {
+            echo "tag=$tag"
+            echo "force=$force"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ steps.meta.outputs.tag }}
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -27,7 +66,7 @@ jobs:
       # 避免「同尺寸不同哈希」被误判为篡改（见 design-decisions D-51 / D-58）。
       - name: Verify committed artifacts
         env:
-          TAG_NAME: ${{ github.ref_name }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           test -f docs/koreader/latest.json
@@ -38,14 +77,97 @@ jobs:
             --tag "$TAG_NAME" \
             --client kavitabooks.koplugin/kbupdate.lua
 
-      - name: Create GitHub Release
+      # 防静默还原：线上资产可能已被人工 --clobber 替换（例如 v0.1.0 的清单路径白名单修复），
+      # 与 tag 内已提交产物不一致。此时重跑本工作流会把线上资产还原成 tag 内（可能是坏的）产物。
+      # 规则：Release 不存在 → 首次发布；资产与 tag 内产物一致 → 幂等跳过；
+      #       不一致 → 默认失败并打印差异，仅 workflow_dispatch + force=true 才允许覆盖。
+      - name: Guard existing Release assets
+        id: guard
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+          FORCE: ${{ steps.meta.outputs.force }}
         run: |
-          gh release create "$GITHUB_REF_NAME" \
+          set -euo pipefail
+          if out=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG_NAME" 2>&1); then
+            exists=true
+          elif printf '%s' "$out" | grep -qiE 'not found|HTTP 404'; then
+            exists=false
+          else
+            echo "::error::查询 Release 失败（fail-closed）：$out"
+            exit 1
+          fi
+          if [ "$exists" = "false" ]; then
+            {
+              echo "release_exists=false"
+              echo "assets_match=na"
+            } >> "$GITHUB_OUTPUT"
+            echo "::notice::Release $TAG_NAME 尚不存在：走首次发布路径"
+            exit 0
+          fi
+          echo "release_exists=true" >> "$GITHUB_OUTPUT"
+
+          work="$(mktemp -d)"
+          gh release download "$TAG_NAME" -R "$GITHUB_REPOSITORY" -D "$work"
+          want_zip="$(sha256sum docs/koreader/kavitabooks-koreader-plugin.zip | awk '{print $1}')"
+          want_json="$(sha256sum docs/koreader/latest.json | awk '{print $1}')"
+          got_zip="MISSING"
+          got_json="MISSING"
+          [ -f "$work/kavitabooks-koreader-plugin.zip" ] && got_zip="$(sha256sum "$work/kavitabooks-koreader-plugin.zip" | awk '{print $1}')"
+          [ -f "$work/latest.json" ] && got_json="$(sha256sum "$work/latest.json" | awk '{print $1}')"
+          {
+            echo "### 线上资产与 tag 内已提交产物对比（$TAG_NAME）"
+            echo ""
+            echo "| 资产 | tag 内 sha256 | 线上 sha256 |"
+            echo "| --- | --- | --- |"
+            echo "| kavitabooks-koreader-plugin.zip | \`$want_zip\` | \`$got_zip\` |"
+            echo "| latest.json | \`$want_json\` | \`$got_json\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "线上资产与 tag 内已提交产物对比（$TAG_NAME）"
+            echo "  kavitabooks-koreader-plugin.zip  tag=$want_zip  online=$got_zip"
+            echo "  latest.json                      tag=$want_json  online=$got_json"
+          }
+
+          if [ "$want_zip" = "$got_zip" ] && [ "$want_json" = "$got_json" ]; then
+            echo "assets_match=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::线上资产与 tag 内产物一致：无需上传（幂等跳过）"
+            exit 0
+          fi
+
+          echo "assets_match=false" >> "$GITHUB_OUTPUT"
+          echo "::error title=Release 资产与 tag 内产物不一致::线上 $TAG_NAME 资产与 tag 内 docs/koreader 产物不同，拒绝静默覆盖"
+          if [ "$FORCE" != "true" ]; then
+            echo "::error::默认拒绝覆盖线上资产。若确需用 tag 内产物覆盖线上资产，请用 workflow_dispatch 并勾选 force=true。"
+            exit 1
+          fi
+          echo "::warning::force=true：允许用 tag 内产物覆盖线上资产"
+
+      - name: Create GitHub Release
+        if: steps.guard.outputs.release_exists != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG_NAME" \
+            -R "$GITHUB_REPOSITORY" \
             docs/koreader/kavitabooks-koreader-plugin.zip \
             docs/koreader/latest.json \
             --verify-tag \
-            --title "墨栈 InkStack $GITHUB_REF_NAME" \
+            --title "墨栈 InkStack $TAG_NAME" \
             --generate-notes \
             --latest
+
+      - name: Overwrite existing assets (force only)
+        if: steps.guard.outputs.release_exists == 'true' && steps.guard.outputs.assets_match == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG_NAME" \
+            -R "$GITHUB_REPOSITORY" \
+            docs/koreader/kavitabooks-koreader-plugin.zip \
+            docs/koreader/latest.json \
+            --clobber
