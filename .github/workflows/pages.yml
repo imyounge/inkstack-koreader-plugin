@@ -1,10 +1,13 @@
 name: Pages (stable + nightly)
 
-# KOReader 插件整站 Pages 部署（Actions 统一）：
+# KOReader 插件整站分发（源码仓私有 → 公开只读分发仓 gh-pages）：
 # - push main / 每日 02:00 Asia/Shanghai（UTC 18:00）+ 手动 workflow_dispatch；
-# - 稳定部分 = 已提交的 docs/（含 docs/koreader/ 稳定产物，原样上站）；
+# - 稳定部分 = 已提交的 docs/（含 docs/koreader/ 稳定产物，原样上站，逐字节不改）；
 # - Nightly 部分 = 每次现场在临时副本注入 PLUGIN_VERSION=<base>-nightly.<YYYYMMDD> 与
 #   时间制 PLUGIN_VERSION_CODE 后由 scripts/release_koreader.py 生成到 pages/koreader-nightly/（不提交进 git）；
+# - 整站（docs 全站 + koreader-nightly/*）叠加推送到公开 release 仓 imyounge/inkstack-koreader-releases 的
+#   gh-pages 分支：先 clone 最新 gh-pages → 用 pages/ 覆盖同名文件（不删除已有文件，保留稳定/Nightly 两频道）→ push
+#   （冲突重试一次）；发布后在线校验稳定与 Nightly 清单 / zip 的 SHA-256；
 # - 滚动 pre-release tag `nightly`（--prerelease，不传 --latest；非 v* 不触发 release.yml）。
 on:
   push:
@@ -16,8 +19,6 @@ on:
 
 permissions:
   contents: write
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-deploy
@@ -42,7 +43,7 @@ jobs:
       - name: Compute nightly version (time-based code + monotonic guard)
         id: ver
         env:
-          REPO: ${{ github.repository }}
+          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
           HEAD_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -80,8 +81,11 @@ jobs:
           date_tag = datetime.datetime.now(cst).strftime("%Y%m%d")
           version_name = f"{base}-nightly.{date_tag}"
 
-          owner, name = os.environ["REPO"].split("/", 1)
-          base_url = f"https://{owner}.github.io/{name}"
+          releases_repo = os.environ.get("RELEASES_REPO", "").strip()
+          if "/" not in releases_repo:
+              raise SystemExit("RELEASES_REPO secret is missing or invalid (expected owner/repo)")
+          rel_owner, rel_name = releases_repo.split("/", 1)
+          base_url = f"https://{rel_owner}.github.io/{rel_name}"
 
           def fetch_code(url):
               try:
@@ -182,13 +186,12 @@ jobs:
           cp "$RUNNER_TEMP/kb-nightly/notes.txt" nightly-dist/nightly-notes.md
           find pages -maxdepth 3 -type f | sort | head -30
 
-      - name: Setup Pages
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - name: Upload pages artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: pages-site
           path: pages
+          retention-days: 1
 
       - name: Upload nightly dist artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -229,16 +232,137 @@ jobs:
           git tag -f nightly "$GITHUB_SHA"
           git push -f origin refs/tags/nightly
 
-  deploy-pages:
-    needs: build
+  publish-pages:
+    needs: [build, publish-nightly-release]
     runs-on: ubuntu-latest
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      contents: read
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download pages artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pages-site
+          path: pages
+
+      - name: Publish pages/ to public release repo (gh-pages)
+        env:
+          RELEASES_DEPLOY_KEY: ${{ secrets.RELEASES_DEPLOY_KEY }}
+          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASES_DEPLOY_KEY:-}" ] || [ -z "${RELEASES_REPO:-}" ]; then
+            echo "::error title=Missing release repo secrets::RELEASES_DEPLOY_KEY / RELEASES_REPO are not configured."
+            exit 1
+          fi
+          test -f pages/koreader/latest.json
+          test -f pages/koreader-nightly/latest.json
+          SSH_DIR="$RUNNER_TEMP/gh-pages-ssh"
+          rm -rf "$SSH_DIR"; mkdir -p "$SSH_DIR"; chmod 700 "$SSH_DIR"
+          printf '%s\n' "$RELEASES_DEPLOY_KEY" > "$SSH_DIR/deploy_key"; chmod 600 "$SSH_DIR/deploy_key"
+          # 固定 GitHub 官方 ssh-ed25519 主机指纹（docs.github.com "GitHub's SSH key fingerprints"），不盲信 keyscan
+          ssh-keyscan -t ed25519 github.com > "$SSH_DIR/known_hosts" 2>/dev/null
+          GOT_FP="$(ssh-keygen -lf "$SSH_DIR/known_hosts" | awk '{print $2}')"
+          if [ "$GOT_FP" != "SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU" ]; then
+            echo "::error title=github.com host key mismatch::got $GOT_FP"
+            exit 1
+          fi
+          export GIT_SSH_COMMAND="ssh -i $SSH_DIR/deploy_key -o IdentitiesOnly=yes -o UserKnownHostsFile=$SSH_DIR/known_hosts -o StrictHostKeyChecking=yes"
+          WORK="$RUNNER_TEMP/gh-pages-work"
+          for attempt in 1 2; do
+            rm -rf "$WORK"
+            git clone --quiet --single-branch --branch gh-pages "git@github.com:${RELEASES_REPO}.git" "$WORK"
+            # docs 全站（含 koreader 稳定 + screenshots + .nojekyll）+ koreader-nightly/*；
+            # 只覆盖同名文件、不删除 gh-pages 上已有文件 —— 稳定与 Nightly 频道互不覆盖。
+            cp -R pages/. "$WORK/"
+            cd "$WORK"
+            git add -A
+            if git diff --cached --quiet; then echo "gh-pages already up to date"; break; fi
+            git -c user.name="imyounge" -c user.email="344119017+imyounge@users.noreply.github.com" \
+              commit --quiet -m "pages: KOReader docs 全站 + nightly ${VERSION_NAME}（koreader/ 稳定 + koreader-nightly/）"
+            if git push --quiet origin gh-pages; then echo "pushed to gh-pages (attempt $attempt)"; break; fi
+            echo "push rejected (attempt $attempt); retrying with a fresh clone"
+            cd "$RUNNER_TEMP"
+            if [ "$attempt" = "2" ]; then echo "::error title=gh-pages push failed::push rejected twice"; exit 1; fi
+            sleep 5
+          done
+
+      - name: Verify public Pages (stable + nightly)
+        env:
+          NIGHTLY_VERSION_NAME: ${{ needs.build.outputs.version_name }}
+          NIGHTLY_VERSION_CODE: ${{ needs.build.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import sys
+          import time
+          import urllib.request
+
+          base = "https://imyounge.github.io/inkstack-koreader-releases"
+          attempts = 20
+          interval = 30
+
+          def fetch(url, binary=False, timeout=120):
+              req = urllib.request.Request(url, headers={"Cache-Control": "no-cache", "Pragma": "no-cache"})
+              with urllib.request.urlopen(req, timeout=timeout) as resp:
+                  data = resp.read()
+              return data if binary else data.decode("utf-8")
+
+          def sha256(data):
+              return hashlib.sha256(data).hexdigest()
+
+          expected_stable = json.loads(open("docs/koreader/latest.json", encoding="utf-8").read())
+          nightly_name = os.environ["NIGHTLY_VERSION_NAME"]
+          nightly_code = int(os.environ["NIGHTLY_VERSION_CODE"])
+
+          # 1) 稳定清单与 zip（来自仓库已提交 docs/koreader，逐字节一致）
+          stable = None
+          last_error = ""
+          for i in range(1, attempts + 1):
+              try:
+                  cur = json.loads(fetch(f"{base}/koreader/latest.json?t={int(time.time())}"))
+                  if cur.get("version") == expected_stable.get("version") and int(cur.get("version_code", -1)) == int(expected_stable["version_code"]):
+                      stable = cur
+                      break
+                  last_error = f"still {cur.get('version')}/{cur.get('version_code')}"
+              except Exception as exc:  # noqa: BLE001
+                  last_error = str(exc)
+              print(f"[{i}/{attempts}] {base}/koreader/latest.json not ready ({last_error}); retry in {interval}s")
+              time.sleep(interval)
+          if stable is None:
+              sys.exit(f"public stable manifest not updated in time: {last_error}")
+          if stable.get("zip_sha256") != expected_stable.get("zip_sha256"):
+              sys.exit("public stable manifest zip_sha256 differs from committed docs/koreader/latest.json")
+          stable_zip = fetch(f"{base}/koreader/kavitabooks-koreader-plugin.zip?t={int(time.time())}", binary=True)
+          if len(stable_zip) != int(expected_stable["zip_size"]) or sha256(stable_zip) != expected_stable["zip_sha256"].lower():
+              sys.exit("public stable zip size/sha256 differs from committed docs/koreader")
+          print(f"stable OK: {stable['version']} / {stable['version_code']} / {sha256(stable_zip)}")
+
+          # 2) Nightly 清单与 zip
+          nightly = None
+          last_error = ""
+          for i in range(1, attempts + 1):
+              try:
+                  cur = json.loads(fetch(f"{base}/koreader-nightly/latest.json?t={int(time.time())}"))
+                  if cur.get("version_name") == nightly_name and int(cur.get("version_code", -1)) == nightly_code:
+                      nightly = cur
+                      break
+                  last_error = f"still {cur.get('version_name')}/{cur.get('version_code')}"
+              except Exception as exc:  # noqa: BLE001
+                  last_error = str(exc)
+              print(f"[{i}/{attempts}] {base}/koreader-nightly/latest.json not ready ({last_error}); retry in {interval}s")
+              time.sleep(interval)
+          if nightly is None:
+              sys.exit(f"public nightly manifest not updated in time: {last_error}")
+          if nightly.get("channel") != "nightly":
+              sys.exit(f"nightly manifest channel != nightly: {nightly.get('channel')}")
+          nightly_zip = fetch(f"{base}/koreader-nightly/kavitabooks-koreader-plugin.zip?t={int(time.time())}", binary=True)
+          if len(nightly_zip) != int(nightly["zip_size"]) or sha256(nightly_zip) != nightly["zip_sha256"].lower():
+              sys.exit("public nightly zip size/sha256 differs from nightly manifest")
+          print(f"nightly OK: {nightly_name} / {nightly_code} / {sha256(nightly_zip)}")
+          PY

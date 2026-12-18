@@ -28,15 +28,15 @@ local kbsettings = require("kbsettings")
 
 local kbupdate = {}
 
-kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-plugin/koreader/latest.json"
+kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json"
 
 -- 更新通道（Nightly 尝鲜）：
 -- 稳定清单 <base>/koreader/latest.json；Nightly 清单 <base>/koreader-nightly/latest.json（与稳定目录互不覆盖）。
 -- 内部仓库留空（不提供 Nightly，设置页不显示通道开关，请求 nightly 一律回退稳定清单）；
--- 公开仓库快照填 Pages 的 koreader-nightly/latest.json。
+-- 公开分发仓（inkstack-koreader-releases）快照填其 Pages 的 koreader-nightly/latest.json。
 kbupdate.CHANNEL_STABLE = "stable"
 kbupdate.CHANNEL_NIGHTLY = "nightly"
-kbupdate.NIGHTLY_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-plugin/koreader-nightly/latest.json"
+kbupdate.NIGHTLY_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json"
 
 local MAX_MANIFEST_BYTES = 512 * 1024
 local MAX_FILES = 100

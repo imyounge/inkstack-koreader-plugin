@@ -2,13 +2,13 @@
   "schema": 1,
   "app": "KavitaBooks",
   "name": "Kavita Books (KOReader)",
-  "version": "0.1.3",
-  "version_code": 6,
+  "version": "0.1.4",
+  "version_code": 7,
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-19T03:00:36+08:00",
-  "notes": "推送路径不再静默采纳远端：同一端点、时间戳相同而内容不同的冲突（`equal_no_retry`），`drainQueue` / `pushCurrent` 由「把远端记录写进本机」改为**保持本机、不覆盖、不重试**，冲突保持待决，与拉取路径口径一致；端点切换后首次同步仍按既有契约弹窗选择，同端点不弹窗。此前该分支会把本机待推送的进度静默回退成远端值。 OPDS feed 的 Content-Type 放宽：`application/atom+xml` / `application/xml` / `text/xml`（忽略 charset 参数）均接受，结构校验（根节点为 `feed`）不变；此前只认 `application/atom+xml` 前缀，合法的 `application/xml` / `text/xml` feed 会被误拒。 推送队列不再无限重试、也不再阻塞界面：终态失败（`400/404/405/409/410/412/413/414/415/422/451`、`401/403`、编码失败 / 记录非法 / docHash 非法、错误文本含「认证失败」「无权限」）不再回队重试；队列执行移出 UI 回调线程（有界面时分片异步、每条之间交还事件循环），网络不可用 / `5xx` / `429` / 写后回读失败仍回队首延迟重试。 README 中英文更新通道口径改为如实描述：插件不降级安装、会继续保留当前 Nightly；下一个稳定版发布后「检查更新」只提示、不自动安装，也不会自动切回稳定版；想立即回到稳定版需手动用稳定版 zip 重装。 下载目录扫描忽略名单新增 `%.bak$`（`kbdownload.scanDirHashes`、`kboffline` 本机书列表、`kbcloud` 云端导入扫描，以及 `kbpages` 的计数 / 统计 / 最近阅读只读扫描）：`replaceFile` 的备份残留不再被当作一本书、也不参与 docHash 去重。已验收的 `replaceFile` 备份 / 还原逻辑与 `<dest>.bak` 命名不变，`.bak` 也不会被当作过期临时文件清理。 版本：`version` 由 `0.1.2` 升为 `0.1.3`，`PLUGIN_VERSION_CODE` 由 5 递增为 6；清单 schema、路径白名单与更新机制均不变。",
-  "files_base": "files/0.1.3",
-  "total_size": 745466,
+  "published_at": "2026-12-19T07:33:46+08:00",
+  "notes": "更新源迁移：默认更新清单与 Nightly 清单改指公开只读分发仓 `imyounge/inkstack-koreader-releases` 的 GitHub Pages（`https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json`、`https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`）。源码仓已转为私有，公开分发仓只放构建产物与更新清单；旧版（≤ 0.1.3）仍指向旧地址，需手动用稳定版 zip 重装一次。 `pages.yml`：不再使用仓库自身 Pages（移除 `configure-pages` / `upload-pages-artifact` / `deploy-pages` 与 `pages: write`、`id-token: write`）；改为把 `docs/` 全站（含 `koreader/` 稳定产物）与 `koreader-nightly/` 叠加推送到公开分发仓 `gh-pages` 分支（clone → 覆盖同名文件、不删已有文件 → push，冲突重试一次），发布后在线校验稳定 / Nightly 清单与 zip 的 SHA-256。 版本：`version` 由 `0.1.3` 升为 `0.1.4`，`PLUGIN_VERSION_CODE` 由 6 递增为 7；清单 schema、路径白名单与更新机制均不变。",
+  "files_base": "files/0.1.4",
+  "total_size": 745508,
   "files": [
     {
       "path": "_meta.lua",
@@ -97,8 +97,8 @@
     },
     {
       "path": "kbupdate.lua",
-      "size": 22980,
-      "sha256": "11e72026f3e0d530e2f008fbba548d99b388e175c056bd21bbcf90650beb7c92"
+      "size": 23022,
+      "sha256": "7c005ff7813c3fc31b27638754cb00d159c5cccc5f64a915e46c50245dfebc82"
     },
     {
       "path": "kbwebdav.lua",
@@ -118,7 +118,7 @@
     {
       "path": "main.lua",
       "size": 69483,
-      "sha256": "45ff8e85fdf20603b425881b64aee968f1bfb105e08355777cff9551f42389ca"
+      "sha256": "1a0d1f253ac64345ee3160a13cc20cc0f67b567c99750020daeb0fde4e9c923a"
     },
     {
       "path": "icons/cloud.svg",
@@ -137,6 +137,6 @@
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 190435,
-  "zip_sha256": "c048cf63d779b3479198ebbad90cbd8831119fe88ed82a1584cfdc71bfeeab27"
+  "zip_size": 190453,
+  "zip_sha256": "932529c7447425b0f06a378c295d0d4e64023c046c96cee850f01b050a2003e7"
 }

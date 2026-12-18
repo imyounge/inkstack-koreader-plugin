@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.4 — 2026-12-19
+
+- 更新源迁移：默认更新清单与 Nightly 清单改指公开只读分发仓 `imyounge/inkstack-koreader-releases` 的 GitHub Pages（`https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json`、`https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`）。源码仓已转为私有，公开分发仓只放构建产物与更新清单；旧版（≤ 0.1.3）仍指向旧地址，需手动用稳定版 zip 重装一次。
+- `pages.yml`：不再使用仓库自身 Pages（移除 `configure-pages` / `upload-pages-artifact` / `deploy-pages` 与 `pages: write`、`id-token: write`）；改为把 `docs/` 全站（含 `koreader/` 稳定产物）与 `koreader-nightly/` 叠加推送到公开分发仓 `gh-pages` 分支（clone → 覆盖同名文件、不删已有文件 → push，冲突重试一次），发布后在线校验稳定 / Nightly 清单与 zip 的 SHA-256。
+- 版本：`version` 由 `0.1.3` 升为 `0.1.4`，`PLUGIN_VERSION_CODE` 由 6 递增为 7；清单 schema、路径白名单与更新机制均不变。
+
 ## v0.1.3 — 2026-12-19
 
 - 推送路径不再静默采纳远端：同一端点、时间戳相同而内容不同的冲突（`equal_no_retry`），`drainQueue` / `pushCurrent` 由「把远端记录写进本机」改为**保持本机、不覆盖、不重试**，冲突保持待决，与拉取路径口径一致；端点切换后首次同步仍按既有契约弹窗选择，同端点不弹窗。此前该分支会把本机待推送的进度静默回退成远端值。
