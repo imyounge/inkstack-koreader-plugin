@@ -22,24 +22,21 @@ jobs:
         with:
           python-version: "3.x"
 
-      - name: Build release artifacts
-        run: python3 kavitabooks.koplugin/scripts/release_koreader.py
-
-      - name: Verify artifacts
+      # Release 资产 = tag 内已提交的 docs/koreader 产物（与 Pages 同源、同一 zip）。
+      # 不再运行 release_koreader.py 现场重建 zip：两侧字节必须完全一致，
+      # 避免「同尺寸不同哈希」被误判为篡改（见 design-decisions D-51 / D-58）。
+      - name: Verify committed artifacts
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           test -f docs/koreader/latest.json
           test -f docs/koreader/kavitabooks-koreader-plugin.zip
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          m = json.loads(Path("docs/koreader/latest.json").read_text(encoding="utf-8"))
-          tag = os.environ["TAG_NAME"].lstrip("v")
-          assert m["version"] == tag, f"tag {tag} != manifest version {m['version']}"
-          print("manifest version:", m["version"], "files:", len(m["files"]))
-          PY
+          python3 kavitabooks.koplugin/scripts/verify_release_assets.py \
+            --manifest docs/koreader/latest.json \
+            --zip docs/koreader/kavitabooks-koreader-plugin.zip \
+            --tag "$TAG_NAME" \
+            --client kavitabooks.koplugin/kbupdate.lua
 
       - name: Create GitHub Release
         env:
