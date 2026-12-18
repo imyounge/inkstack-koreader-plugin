@@ -78,7 +78,18 @@ local function parse_version(v)
     return tonumber(a), tonumber(b), tonumber(c)
 end
 
-function kbupdate.isNewer(candidate, current)
+-- version_code 合法值：正整数（≥1）。非法（非数字、非整数、0、负数、布尔/字符串等）
+-- 一律视为「缺失」，比较时回退三段版本号比较，不会误判为更新或降级。
+local function valid_version_code(code)
+    return type(code) == "number" and code == math.floor(code) and code >= 1
+end
+
+-- 双方都带合法 version_code 时优先按整数数值比较；任一方缺失/非法则回退
+-- 原 major.minor.patch 三段数值比较（兼容无 version_code 的旧清单与旧调用）。
+function kbupdate.isNewer(candidate, current, candidate_code, current_code)
+    if valid_version_code(candidate_code) and valid_version_code(current_code) then
+        return candidate_code > current_code
+    end
     local a1, b1, c1 = parse_version(candidate)
     local a2, b2, c2 = parse_version(current)
     if not a1 or not a2 then return false end
@@ -220,6 +231,15 @@ local function validate_manifest(data)
     if data.published_at ~= nil and type(data.published_at) ~= "string" then
         return nil, _("更新清单日期无效")
     end
+    -- 可选整数字段 version_code：缺失时兼容旧清单、不报错；一旦存在必须是正整数
+    -- （≥1 的整数；0、负数、小数、字符串、布尔等非法值直接拒绝本清单）。
+    local version_code
+    if data.version_code ~= nil then
+        if not valid_version_code(data.version_code) then
+            return nil, _("更新清单版本代码无效")
+        end
+        version_code = data.version_code
+    end
     if not valid_files_base(data.files_base) then
         return nil, _("更新清单文件目录无效")
     end
@@ -268,6 +288,7 @@ local function validate_manifest(data)
     return {
         schema = 1,
         version = data.version,
+        version_code = version_code,
         notes = notes,
         published_at = data.published_at or "",
         files_base = data.files_base or "files",
@@ -291,8 +312,10 @@ function kbupdate.sha256File(path)
     return digest
 end
 
--- 获取并校验清单；返回 check result 或 nil, err
-function kbupdate.check(current_version, manifest_url_override)
+-- 获取并校验清单；返回 check result 或 nil, err。
+-- 第 3 参 current_version_code 可选：旧的两参调用（含 devAuto updatefetch）继续可用，
+-- 此时按三段版本号比较；传入当前客户端 version_code 后，双方都有数值则按数值比较。
+function kbupdate.check(current_version, manifest_url_override, current_version_code)
     local target = trim(manifest_url_override) ~= "" and trim(manifest_url_override) or kbupdate.manifestUrl()
     if not is_allowed_url(target) then
         return nil, _("更新地址必须使用 HTTPS")
@@ -309,7 +332,7 @@ function kbupdate.check(current_version, manifest_url_override)
         manifest = manifest,
         manifest_url = target,
         current = current_version or "",
-        newer = kbupdate.isNewer(manifest.version, current_version or ""),
+        newer = kbupdate.isNewer(manifest.version, current_version or "", manifest.version_code, current_version_code),
     }
 end
 

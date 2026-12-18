@@ -34,7 +34,9 @@ local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
 local kboffline = require("kboffline")
 
-local PLUGIN_VERSION = "1.6.0"
+local PLUGIN_VERSION = "1.6.1"
+-- 清单 version_code 单调递增，与版本号数字无关；比较升级优先看该整数。
+local PLUGIN_VERSION_CODE = 1
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -82,6 +84,10 @@ local KavitaBooks = WidgetContainer:extend{
 
 function KavitaBooks:getPluginVersion()
     return PLUGIN_VERSION
+end
+
+function KavitaBooks:getPluginVersionCode()
+    return PLUGIN_VERSION_CODE
 end
 
 function KavitaBooks:onDispatcherRegisterActions()
@@ -1034,7 +1040,7 @@ function KavitaBooks:showUpdateDialog(on_back)
         UIManager:show(busy)
         if kbpages.waitEpdc then kbpages.waitEpdc() end
         UIManager:forceRePaint()
-        local res, err = kbupdate.check(PLUGIN_VERSION)
+        local res, err = kbupdate.check(PLUGIN_VERSION, nil, PLUGIN_VERSION_CODE)
         UIManager:close(busy)
         if kbpages.waitEpdc then kbpages.waitEpdc() end
         UIManager:forceRePaint()
@@ -1084,7 +1090,7 @@ function KavitaBooks:scheduleAutoUpdateCheck()
         self._auto_update_check_scheduled = false
         if self.ui and self.ui.document then return end
         if not NetworkMgr:isConnected() then return end
-        local res, err = kbupdate.check(PLUGIN_VERSION)
+        local res, err = kbupdate.check(PLUGIN_VERSION, nil, PLUGIN_VERSION_CODE)
         if not res then
             logger.info("KavitaBooks: auto update check failed", tostring(err))
             return

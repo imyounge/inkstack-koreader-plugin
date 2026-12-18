@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Build a Kavita Books KOReader plugin release for GitHub Pages.
 
-Reads PLUGIN_VERSION from main.lua and writes:
+Reads PLUGIN_VERSION and PLUGIN_VERSION_CODE from main.lua and writes:
   <out>/latest.json
   <out>/files/<version>/*.lua and icons/*.svg
   <out>/kavitabooks-koreader-plugin.zip
 
 The default output directory is docs/koreader in the repository root, which can
 be served directly by GitHub Pages (Settings -> Pages -> main /docs).
+Historical files/<old-version>/ directories under <out>/files are preserved;
+only the current version directory is rebuilt.
 """
 
 from __future__ import annotations
@@ -100,6 +102,17 @@ def read_version() -> str:
     return m.group(1)
 
 
+def read_version_code() -> int:
+    main_lua = (PLUGIN_DIR / "main.lua").read_text(encoding="utf-8")
+    m = re.search(r"^local PLUGIN_VERSION_CODE = (\d+)", main_lua, re.MULTILINE)
+    if not m:
+        raise SystemExit("main.lua 中未找到合法的 PLUGIN_VERSION_CODE")
+    code = int(m.group(1))
+    if code < 1:
+        raise SystemExit("PLUGIN_VERSION_CODE 必须为正整数")
+    return code
+
+
 def build_zip(entries: list[tuple[str, Path]], zip_path: Path) -> None:
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_zip = zip_path.with_suffix(".zip.tmp")
@@ -121,11 +134,19 @@ def build_zip(entries: list[tuple[str, Path]], zip_path: Path) -> None:
     tmp_zip.replace(zip_path)
 
 
-def build_release(out_dir: Path, version: str, notes: str, entries: list[tuple[str, Path]]) -> dict:
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
+def build_release(
+    out_dir: Path,
+    version: str,
+    version_code: int,
+    notes: str,
+    entries: list[tuple[str, Path]],
+) -> dict:
+    # 只重建本次目标版本目录，保留 files/<历史版本>/ 旧资产，避免旧清单/旧 Release
+    # 引用的文件被整目录清空后 404；latest.json 与 zip 仍按原样整体重写。
     files_dir = out_dir / "files" / version
-    files_dir.mkdir(parents=True)
+    if files_dir.exists():
+        shutil.rmtree(files_dir)
+    files_dir.mkdir(parents=True, exist_ok=True)
     files_meta = []
     total_size = 0
     for rel, path in entries:
@@ -146,6 +167,7 @@ def build_release(out_dir: Path, version: str, notes: str, entries: list[tuple[s
         "app": "KavitaBooks",
         "name": "Kavita Books (KOReader)",
         "version": version,
+        "version_code": version_code,
         "min_koreader": "v2020.01",
         "published_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "notes": notes,
@@ -171,11 +193,12 @@ def main() -> int:
 
     entries = collect_plugin_files()
     version = read_version()
+    version_code = read_version_code()
     notes = args.notes if args.notes is not None else (read_changelog_notes(version) or DEFAULT_NOTES)
     out_dir = Path(args.out_dir)
-    manifest = build_release(out_dir, version, notes, entries)
+    manifest = build_release(out_dir, version, version_code, notes, entries)
     print(
-        f"version={version} files={len(entries)} total={manifest['total_size']}B "
+        f"version={version} version_code={version_code} files={len(entries)} total={manifest['total_size']}B "
         f"zip_sha256={manifest['zip_sha256']}"
     )
     print(f"manifest={out_dir / 'latest.json'}")
