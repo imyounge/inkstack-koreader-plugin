@@ -105,7 +105,8 @@ jobs:
           notes = (
               f"Nightly build {version_name} (version_code {code}) · main@{head_sha[:7]}\n\n"
               "自动构建的尝鲜版本，跟随 main 分支，可能不稳定或包含未完成改动；"
-              "在插件设置 → 检查更新 中切回稳定不会降级，会继续保留当前 Nightly 版本，直到下一个稳定版发布；想立刻回到当前稳定版只能卸载重装并清空本机数据。\n"
+              "在插件设置 → 检查更新 中切回稳定通道不会降级：当前 Nightly 版本号高于稳定版，插件不会安装更旧的稳定版，会继续保留当前 Nightly 版本；下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）；"
+              "想立刻回到当前稳定版只能手动用稳定版 zip 重装插件覆盖插件目录，插件设置、阅读进度与已下载书籍不受影响。\n"
           )
           pathlib.Path(os.environ["RUNNER_TEMP"], "kb-nightly", "notes.txt").write_text(notes, encoding="utf-8")
           print(f"nightly version_name={version_name} version_code={code} (minute={minute_code}, publishedMax={published}, commit={head_sha})")
