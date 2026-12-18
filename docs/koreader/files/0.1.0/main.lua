@@ -36,7 +36,7 @@ local kboffline = require("kboffline")
 
 local PLUGIN_VERSION = "0.1.0"
 -- 清单 version_code 单调递增，与 0.x 版本号数字无关；比较升级优先看该整数。
-local PLUGIN_VERSION_CODE = 2
+local PLUGIN_VERSION_CODE = 3
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
