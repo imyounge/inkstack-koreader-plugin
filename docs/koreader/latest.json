@@ -2,13 +2,13 @@
   "schema": 1,
   "app": "KavitaBooks",
   "name": "Kavita Books (KOReader)",
-  "version": "0.1.0",
-  "version_code": 3,
+  "version": "0.1.1",
+  "version_code": 4,
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-19T00:27:14+08:00",
-  "notes": "版本线重置：1.x 为历史版本线（既有 tag / Release 保留、不改、不删），0.x 为新主线；本版起始 `0.1.0`，版本规则 `0.MINOR.PATCH`。 清单新增可选整数字段 `version_code`（schema 仍为 1）：客户端双方都带合法数值时按整数比较升级，否则回退 `major.minor.patch` 三段数值比较；字段缺失兼容旧清单不报错，非法值（0、负数、小数、字符串、布尔）拒绝该清单。本版 `PLUGIN_VERSION_CODE = 3`。 含 FR-26：云同步根与书源解绑、三源首页接入云端导入；进度单权威、端点记录与端点切换冲突选择；下载按 docHash 去重复用；通用协议与地址模板填表辅助文案及中英 i18n。 升级过渡：1.x 旧客户端先由三段比较识别过渡版 `v1.6.1`（`version_code = 1`），再由 `version_code 3 > 1` 提示升级到本版；一直停留 ≤1.6.0 的旧客户端三段比较 `0.1.0 < 1.6.0`，不会收到 0.x 提示也不会被降级，需手动安装本版 zip。",
-  "files_base": "files/0.1.0",
-  "total_size": 737887,
+  "published_at": "2026-12-19T01:12:56+08:00",
+  "notes": "客户端通道文案修正（不改更新机制）：「切换到 Nightly 尝鲜通道」确认框原文写「可随时切回稳定版」，与真实机制不符。真实机制：切回稳定通道不会降级——当前 Nightly 的 `version_code` 高于稳定版，插件不会安装更旧的稳定版，会继续保留当前 Nightly 版本；下一个稳定版发布后由「检查更新」提示升级（只提示，不会自动安装）；想立即回到当前稳定版需手动用稳定版 zip 重装插件（覆盖插件目录后重启 KOReader）。 「切回稳定后检查更新」提示同步改写：原文「下一个稳定版发布后会自动切换回稳定版」改为「插件不会降级安装；下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）」，并补上立即回退的做法；插件设置、阅读进度与已下载书籍保存在插件目录之外，重装不受影响。 英文文案同步（`kblocale.lua` 中英取词一致，键随中文原文更新）。 版本：`version` 由 `0.1.0` 升为 `0.1.1`，`PLUGIN_VERSION_CODE` 由 3 递增为 4；已装 0.1.0（code 3）的客户端会收到更新提示，停留在 ≤1.6.0 的旧客户端三段比较仍不提示、需手动安装。 无功能与协议变更：仅文案与版本号；清单 schema、路径白名单与更新机制均不变。",
+  "files_base": "files/0.1.1",
+  "total_size": 740052,
   "files": [
     {
       "path": "_meta.lua",
@@ -62,8 +62,8 @@
     },
     {
       "path": "kblocale.lua",
-      "size": 49108,
-      "sha256": "cad5a0c95b09df606b7f2962e7c7292a439acb01d2e891be5eeb1b9084260a89"
+      "size": 50596,
+      "sha256": "7bca44dbb845240f9005fc027f00935cf165ea7075319d931caf3fa95645d8ba"
     },
     {
       "path": "kboffline.lua",
@@ -117,8 +117,8 @@
     },
     {
       "path": "main.lua",
-      "size": 68806,
-      "sha256": "f79df3b483041530b53ed9ff7b9ca81c7d61243467b86c21323a6eb715fb5aee"
+      "size": 69483,
+      "sha256": "3d483142cd6558e0201762c4589cba22b86b51710964b287c84ece23f70990f2"
     },
     {
       "path": "icons/cloud.svg",
@@ -137,6 +137,6 @@
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 187642,
-  "zip_sha256": "1f264805fe182acfc6eb8cbf6caace42aabd255b10e8bbec3dd5e036997122e3"
+  "zip_size": 188146,
+  "zip_sha256": "0227fef73ed60be78a631676555d1de1f926984c58beb4790d245c894989a162"
 }
