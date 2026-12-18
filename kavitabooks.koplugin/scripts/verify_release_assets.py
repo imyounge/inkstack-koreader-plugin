@@ -34,6 +34,10 @@ Usage::
         --manifest docs/koreader/latest.json \
         --zip docs/koreader/kavitabooks-koreader-plugin.zip \
         --tag v0.1.0 --client kavitabooks.koplugin/kbupdate.lua --self-test
+
+``--self-test`` 只是一个开关，**必须与 ``--manifest`` / ``--zip`` / ``--tag`` /
+``--client`` 一起使用**；单独调用（例如只写 ``--self-test``）会因缺少必填参数被
+argparse 拒绝并以 **exit 2** 退出，不会执行任何自测。
 """
 
 from __future__ import annotations
@@ -441,7 +445,14 @@ def main() -> int:
     ap.add_argument("--zip", required=True, type=Path)
     ap.add_argument("--tag", required=True)
     ap.add_argument("--client", required=True, type=Path)
-    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument(
+        "--self-test",
+        action="store_true",
+        help=(
+            "负例自测开关；必须与 --manifest/--zip/--tag/--client 一起用，"
+            "单独调用会因缺必填参数被 argparse 拒绝（exit 2）"
+        ),
+    )
     ap.add_argument(
         "--loose-root",
         type=Path,
