@@ -1,0 +1,103 @@
+name: 提交身份守卫
+
+# 目的：只允许 imyounge 身份（KOReader 另允许 dependabot 作为作者）进入本仓库。
+# 触发：任意分支 / 任意 tag 的 push（不限定分支），校验「本次推送引入的提交」。
+# 范围：$GITHUB_EVENT_BEFORE..$GITHUB_SHA；当 before 为全 0（新分支 / 新 tag）
+#       或在本地不可达时，改为 $GITHUB_SHA --not origin/main，避免误伤历史提交。
+# 结果：任一提交不匹配白名单 → 打印违规提交并 exit 1（job 失败）。
+# 说明：workflow 只能让 job 变红；如需硬拦截 push，需在仓库设置中启用分支保护（本次按要求未启用）。
+
+on:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  author-guard:
+    name: 本次推送提交身份校验
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout（完整历史）
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 校验本次推送引入的提交
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+          EVENT_SHA: ${{ github.sha }}
+          EVENT_DELETED: ${{ github.event.deleted }}
+          ALLOW_DEPENDABOT_AUTHOR: "true"
+        run: |
+          set -euo pipefail
+
+          allowed_name="imyounge"
+          allowed_email="344119017+imyounge@users.noreply.github.com"
+          bot_name="dependabot[bot]"
+          bot_email="49699333+dependabot[bot]@users.noreply.github.com"
+          zero="0000000000000000000000000000000000000000"
+
+          if [ "${EVENT_DELETED:-false}" = "true" ]; then
+            echo "引用被删除，跳过校验"
+            exit 0
+          fi
+
+          sha="$(git rev-parse --verify --quiet "${EVENT_SHA}^{commit}" || true)"
+          if [ -z "$sha" ]; then
+            echo "::error::无法解析本次推送的提交 ${EVENT_SHA}"
+            exit 1
+          fi
+
+          before="${EVENT_BEFORE:-$zero}"
+          if [ -z "$before" ] || [ "$before" = "$zero" ] \
+             || ! git cat-file -e "${before}^{commit}" 2>/dev/null; then
+            if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+              git fetch --no-tags origin "+refs/heads/main:refs/remotes/origin/main" || true
+            fi
+            if ! git rev-parse --verify --quiet origin/main >/dev/null; then
+              echo "::error::无法获取 origin/main，无法确定本次推送区间（按失败处理）"
+              exit 1
+            fi
+            echo "before 不可用（${before}）→ 校验范围：${sha} --not origin/main"
+            range_args=("$sha" "--not" "origin/main")
+          else
+            echo "校验范围：${before}..${sha}"
+            range_args=("${before}..${sha}")
+          fi
+
+          if ! log_out="$(git log --format='%H%x09%an%x09%ae%x09%cn%x09%ce' "${range_args[@]}" 2>&1)"; then
+            echo "::error::git log 失败：${log_out}"
+            exit 1
+          fi
+
+          violations=0
+          checked=0
+          while IFS=$'\t' read -r h an ae cn ce; do
+            [ -z "${h:-}" ] && continue
+            checked=$((checked + 1))
+            author_ok=0
+            committer_ok=0
+            if [ "$an" = "$allowed_name" ] && [ "$ae" = "$allowed_email" ]; then
+              author_ok=1
+            fi
+            if [ "${ALLOW_DEPENDABOT_AUTHOR}" = "true" ] \
+               && [ "$an" = "$bot_name" ] && [ "$ae" = "$bot_email" ]; then
+              author_ok=1
+            fi
+            if [ "$cn" = "$allowed_name" ] && [ "$ce" = "$allowed_email" ]; then
+              committer_ok=1
+            fi
+            if [ "$author_ok" -ne 1 ] || [ "$committer_ok" -ne 1 ]; then
+              violations=$((violations + 1))
+              echo "::error::违规提交 ${h} | author=${an} <${ae}> | committer=${cn} <${ce}>"
+            fi
+          done <<< "$log_out"
+
+          echo "本次校验提交数：${checked}，违规数：${violations}"
+          if [ "$violations" -gt 0 ]; then
+            echo "::error::发现 ${violations} 个非白名单身份的提交：作者与提交者必须均为 ${allowed_name} <${allowed_email}>"
+            exit 1
+          fi
+          echo "通过：本次推送引入的提交作者/提交者均在白名单内"
