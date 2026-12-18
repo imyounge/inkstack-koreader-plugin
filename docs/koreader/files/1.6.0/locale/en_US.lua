@@ -460,5 +460,14 @@ local M = {
     ["（不支持）"] = "(unsupported)",
     ["（无更新说明）"] = "(no release notes)",
     ["（第 %1 卷）"] = "(Vol. %1)",
+    ["离线 · 仅显示本地已下载书籍"] = "Offline · Showing downloaded books only",
+    [" · 本机 %1 本"] = " · %1 on device",
+    ["当前离线，联网后可重试"] = "You're offline; reconnect to try again",
+    ["仍处于离线状态"] = "Still offline",
+    ["当前离线，暂无本地已下载书籍"] = "Offline: no downloaded books yet",
+    ["连接网络后可浏览云端书库；已下载的书会保留在本机，可稍后重试连接。"] = "Connect to the network to browse the cloud library. Downloaded books stay on this device; retry the connection later.",
+    ["重试连接"] = "Retry connection",
+    ["%1 · 离线"] = "%1 · Offline",
+    ["本机下载"] = "On device",
 }
 return M

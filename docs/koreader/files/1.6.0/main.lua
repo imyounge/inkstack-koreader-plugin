@@ -32,8 +32,9 @@ local kbstats = require("kbstats")
 local kbupdate = require("kbupdate")
 local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
+local kboffline = require("kboffline")
 
-local PLUGIN_VERSION = "1.5.1"
+local PLUGIN_VERSION = "1.6.0"
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -275,6 +276,7 @@ function KavitaBooks:resetDataClients()
     kbpages._gopds_root_search_template = nil
     kbpages._webdav_home_cache = nil
     kbpages._webdav_dir_cache = {}
+    pcall(function() kboffline.reset() end)
 end
 
 function KavitaBooks:clearViewCaches()
@@ -1386,6 +1388,7 @@ end
 
 function KavitaBooks:onNetworkConnected()
     pcall(function() kbwebdavsync.onNetworkConnected(self) end)
+    pcall(function() kboffline.markOnline() end)
 end
 
 -- 读完一话（翻到文末后再翻页）时触发：从 Kavita 系列打开的书弹出「退出 / 接着下一话」
