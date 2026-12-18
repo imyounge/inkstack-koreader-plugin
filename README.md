@@ -117,7 +117,9 @@
 
 - 手动检查：设置 → 检查更新；自动检查：打开书架时触发，同一设备 24 小时内最多一次，发现新版本只提示、不静默安装。
 - 默认更新清单：`https://imyounge.github.io/inkstack-koreader-plugin/koreader/latest.json`（只允许 HTTPS，可用设置文件中的 `update_url` 覆盖）。
-- 发布由 GitHub Actions 完成：推送 `v*` tag 后自动生成 Release；本地产物由 `python3 kavitabooks.koplugin/scripts/release_koreader.py` 生成。各版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+- 更新通道：设置 → 更新通道，可选「稳定」（默认）或「Nightly（尝鲜）」。Nightly 跟随 `main` 分支自动构建，清单 `https://imyounge.github.io/inkstack-koreader-plugin/koreader-nightly/latest.json`，版本形如 `0.1.0-nightly.20261218`；可能不稳定或包含未完成改动。Nightly 版本号高于稳定版，**切回稳定通道不会降级**，需等下一个稳定版发布后自动切回稳定版；想立即回退只能手动重装稳定版。
+- **1.6.0 及更早的客户端不会收到 0.x 更新提示，需手动安装**：旧客户端按三段版本号比较（`0.1.0` < `1.6.0`），`version_code` 整数比较只在双方都带合法 `version_code` 时生效（1.6.0 的清单没有该字段）。手动安装：下载 Release 页的 `kavitabooks-koreader-plugin.zip`，解压到 KOReader 的 `plugins/` 目录（得到 `plugins/kavitabooks.koplugin/`），覆盖旧目录前建议先备份。
+- 发布由 GitHub Actions 完成：推送 `v*` tag 后自动生成 Release，**Release 资产直接取仓库 `docs/koreader/` 中已提交的 zip 与 `latest.json`**（与 Pages 更新清单同源、同一文件）；本地产物仍由 `python3 kavitabooks.koplugin/scripts/release_koreader.py` 生成并提交到 `docs/koreader/`。各版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 许可
 
