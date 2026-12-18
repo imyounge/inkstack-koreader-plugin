@@ -30,6 +30,13 @@ local function unescape(str)
             else
                 codepoint = tonumber(s)
             end
+            -- 码点守卫（口径同 kbxml.lua 的 utf8_from_codepoint）：tonumber 返回 nil
+            -- （如 `&#x;` / `&#abc;`）或越界（负数 / 超过 U+10FFFF）时直接返回原串，
+            -- 否则 util.unicodeCodepointToUtf8(nil) 抛错会让整份 feed 解析失败
+            -- （kbopds.fetchFeed 的 pcall 整体失败 → 「解析服务器响应失败」）。
+            if not codepoint or codepoint < 0 or codepoint > 0x10FFFF then
+                return orig
+            end
             return util.unicodeCodepointToUtf8(codepoint)
         else
             return orig

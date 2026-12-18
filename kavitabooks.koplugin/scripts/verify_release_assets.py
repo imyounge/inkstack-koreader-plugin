@@ -14,7 +14,12 @@ Checks (any violation -> exit 1, nothing is uploaded):
      (``valid_plugin_file_path``) so the release side cannot drift from the
      client side;
   4. extra: every ``files[]`` entry exists inside the zip with the same size and
-     SHA-256, and the zip carries no unlisted plugin file.
+     SHA-256, and the zip carries no unlisted plugin file;
+  5. every ``files[]`` entry also exists as a **loose file** under
+     ``files_base`` (``<manifest dir>/<files_base>/<path>``, served by Pages as
+     ``koreader/files/<version>/<path>``) with the same size and SHA-256 — this
+     is what the in-app updater actually downloads, so a zip-only check would
+     not catch a tampered / stale loose file.
 
 Usage::
 
@@ -24,7 +29,7 @@ Usage::
         --tag "$GITHUB_REF_NAME" \
         --client kavitabooks.koplugin/kbupdate.lua
 
-    # negative-case self test (no file is written):
+    # negative-case self test (no file is written into the repo):
     python3 kavitabooks.koplugin/scripts/verify_release_assets.py \
         --manifest docs/koreader/latest.json \
         --zip docs/koreader/kavitabooks-koreader-plugin.zip \
@@ -36,8 +41,11 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
+import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -176,8 +184,14 @@ def check(
     tag: str,
     whitelist: list[str],
     max_len: int | None,
+    loose_root: Path | None = None,
 ) -> list[str]:
-    """Return a list of human readable violations (empty list == OK)."""
+    """Return a list of human readable violations (empty list == OK).
+
+    ``loose_root`` is the directory ``files_base`` points at (the loose files
+    Pages serves and the in-app updater downloads).  ``None`` is treated as a
+    violation: the loose files must be verified, not skipped.
+    """
     errors: list[str] = []
 
     # 1. version vs tag
@@ -263,6 +277,41 @@ def check(
     except zipfile.BadZipFile:
         errors.append("zip 无法解析（BadZipFile）")
 
+    # 5. files_base 指向的散文件（Pages: koreader/files/<version>/<path>）。
+    #    客户端应用内更新实际下载的是这些散文件，只校验 zip 会漏掉被篡改 / 过期的一份。
+    files_base = manifest.get("files_base")
+    if not isinstance(files_base, str) or not files_base:
+        errors.append("清单缺少 files_base（客户端按它拼接散文件 URL）")
+    elif loose_root is None:
+        errors.append("未提供 files_base 散文件目录，无法校验客户端实际下载的散文件")
+    else:
+        root = Path(loose_root)
+        if not root.is_dir():
+            errors.append(f"files_base 指向的散文件目录不存在：{root}")
+        else:
+            root_real = os.path.realpath(root)
+            for entry in files:
+                if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+                    continue
+                rel = entry["path"]
+                p = root / rel
+                # 白名单已挡住 .. / 绝对路径；这里再确认解析后仍落在 root 内
+                if os.path.realpath(p) != root_real and not os.path.realpath(p).startswith(
+                    root_real + os.sep
+                ):
+                    errors.append(f"散文件路径越出 files_base 目录：{rel}")
+                    continue
+                if not p.is_file():
+                    errors.append(f"散文件缺失（files_base 目录内找不到）：{rel}")
+                    continue
+                data = p.read_bytes()
+                want_sha = str(entry.get("sha256", "")).lower()
+                if want_sha and sha256_bytes(data) != want_sha:
+                    errors.append(f"散文件 SHA-256 与清单不一致：{rel}")
+                want_size = entry.get("size")
+                if isinstance(want_size, int) and want_size != len(data):
+                    errors.append(f"散文件大小与清单不一致：{rel}")
+
     return errors
 
 
@@ -272,60 +321,117 @@ def run_self_test(
     tag: str,
     whitelist: list[str],
     max_len: int | None,
+    loose_root: Path | None,
 ) -> int:
     """Assert that each guard actually fails on a tampered input."""
-    cases: list[tuple[str, dict, bytes, str]] = []
+    cases: list[tuple[str, dict, bytes, str, Path | None]] = []
 
-    bad_version = json.loads(json.dumps(manifest))
-    bad_version["version"] = "9.9.9"
-    cases.append(("version 与 tag 不一致", bad_version, zip_bytes, tag))
+    files_base = str(manifest.get("files_base", ""))
+    if loose_root is None or not loose_root.is_dir():
+        print(f"self-test FAIL · files_base 散文件目录不可用：{loose_root}")
+        return 1
+    if not manifest.get("files"):
+        print("self-test FAIL · 清单 files[] 为空，无法构造散文件负例")
+        return 1
 
-    bad_sha = json.loads(json.dumps(manifest))
-    bad_sha["zip_sha256"] = "0" * 64
-    cases.append(("zip_sha256 不一致", bad_sha, zip_bytes, tag))
+    with tempfile.TemporaryDirectory(prefix="kb-verify-") as td:
+        td_path = Path(td)
+        good = td_path / "good"
+        shutil.copytree(loose_root, good)
 
-    bad_path = json.loads(json.dumps(manifest))
-    bad_path["files"] = list(bad_path["files"]) + [
-        {"path": "../evil.lua", "size": 1, "sha256": "0" * 64}
-    ]
-    cases.append(("非法 files[].path", bad_path, zip_bytes, tag))
+        victim_rel = str(manifest["files"][0]["path"])
 
-    cases.append(("zip 字节被篡改", manifest, zip_bytes + b"x", tag))
+        tampered_sha = td_path / "tampered-sha"
+        shutil.copytree(loose_root, tampered_sha)
+        victim = tampered_sha / victim_rel
+        raw = victim.read_bytes()
+        if not raw:
+            print(f"self-test FAIL · 散文件为空，无法构造同尺寸篡改负例：{victim_rel}")
+            return 1
+        # 同尺寸、只翻转一个字节：只有逐条 SHA-256 校验能拦住
+        victim.write_bytes(raw[:-1] + bytes([raw[-1] ^ 0xFF]))
 
-    failures = 0
+        tampered_size = td_path / "tampered-size"
+        shutil.copytree(loose_root, tampered_size)
+        (tampered_size / victim_rel).write_bytes(raw + b"x")
 
-    # 白名单语义：防止 Lua 模式 -> 正则 的翻译出错（当前客户端白名单 =
-    # 根 *.lua + icons/*.svg；若客户端有意放宽白名单，请同步调整这里）
-    must_accept = ["main.lua", "kbupdate.lua", "kblocale.lua", "icons/cloud.svg"]
-    must_reject = ["locale/en_US.lua", "../evil.lua", "icons/cloud.png", "sub/dir.lua"]
-    rxs = [re.compile(rx, re.DOTALL) for rx in whitelist]
-    sem_failures = 0
-    for p in must_accept:
-        if not any(rx.match(p) for rx in rxs):
-            print(f"self-test FAIL · 白名单应接受但被拒：{p}")
-            sem_failures += 1
-    for p in must_reject:
-        if any(rx.match(p) for rx in rxs):
-            print(f"self-test FAIL · 白名单应拒绝但被接受：{p}")
-            sem_failures += 1
-    if not sem_failures:
-        print(
-            f"self-test OK  · 白名单语义（应接受 {len(must_accept)} / 应拒绝 {len(must_reject)}）"
+        missing = td_path / "missing"
+        shutil.copytree(loose_root, missing)
+        (missing / victim_rel).unlink()
+
+        no_base = json.loads(json.dumps(manifest))
+        no_base.pop("files_base", None)
+
+        bad_version = json.loads(json.dumps(manifest))
+        bad_version["version"] = "9.9.9"
+        cases.append(("version 与 tag 不一致", bad_version, zip_bytes, tag, good))
+
+        bad_sha = json.loads(json.dumps(manifest))
+        bad_sha["zip_sha256"] = "0" * 64
+        cases.append(("zip_sha256 不一致", bad_sha, zip_bytes, tag, good))
+
+        bad_path = json.loads(json.dumps(manifest))
+        bad_path["files"] = list(bad_path["files"]) + [
+            {"path": "../evil.lua", "size": 1, "sha256": "0" * 64}
+        ]
+        cases.append(("非法 files[].path", bad_path, zip_bytes, tag, good))
+
+        cases.append(("zip 字节被篡改", manifest, zip_bytes + b"x", tag, good))
+
+        cases.append(("散文件内容被篡改（同尺寸）", manifest, zip_bytes, tag, tampered_sha))
+        cases.append(("散文件大小被篡改", manifest, zip_bytes, tag, tampered_size))
+        cases.append(("散文件缺失", manifest, zip_bytes, tag, missing))
+        cases.append(
+            ("files_base 目录不存在", manifest, zip_bytes, tag, td_path / "nope")
         )
-    failures += sem_failures
+        cases.append(("清单缺少 files_base", no_base, zip_bytes, tag, good))
+        cases.append(("未提供散文件目录", manifest, zip_bytes, tag, None))
 
-    for label, m, z, t in cases:
-        errs = check(m, z, t, whitelist, max_len)
-        if errs:
-            print(f"self-test OK  · {label} → 被拦截：{errs[0]}")
-        else:
-            print(f"self-test FAIL · {label} → 未被拦截")
+        failures = 0
+
+        # 正向对照：未篡改的散文件目录必须零错误通过
+        baseline = check(manifest, zip_bytes, tag, whitelist, max_len, good)
+        if baseline:
+            print(f"self-test FAIL · 未篡改产物应通过但被拦：{baseline[0]}")
             failures += 1
+        else:
+            print(
+                f"self-test OK  · 正向对照：files_base={files_base} "
+                f"散文件 {len(manifest['files'])} 条全部一致"
+            )
+
+        # 白名单语义：防止 Lua 模式 -> 正则 的翻译出错（当前客户端白名单 =
+        # 根 *.lua + icons/*.svg；若客户端有意放宽白名单，请同步调整这里）
+        must_accept = ["main.lua", "kbupdate.lua", "kblocale.lua", "icons/cloud.svg"]
+        must_reject = ["locale/en_US.lua", "../evil.lua", "icons/cloud.png", "sub/dir.lua"]
+        rxs = [re.compile(rx, re.DOTALL) for rx in whitelist]
+        sem_failures = 0
+        for p in must_accept:
+            if not any(rx.match(p) for rx in rxs):
+                print(f"self-test FAIL · 白名单应接受但被拒：{p}")
+                sem_failures += 1
+        for p in must_reject:
+            if any(rx.match(p) for rx in rxs):
+                print(f"self-test FAIL · 白名单应拒绝但被接受：{p}")
+                sem_failures += 1
+        if not sem_failures:
+            print(
+                f"self-test OK  · 白名单语义（应接受 {len(must_accept)} / 应拒绝 {len(must_reject)}）"
+            )
+        failures += sem_failures
+
+        for label, m, z, t, root in cases:
+            errs = check(m, z, t, whitelist, max_len, root)
+            if errs:
+                print(f"self-test OK  · {label} → 被拦截：{errs[0]}")
+            else:
+                print(f"self-test FAIL · {label} → 未被拦截")
+                failures += 1
 
     if failures:
         print(f"self-test 失败 {failures} 项")
         return 1
-    print("self-test 全部通过（4 个负例均被拦截）")
+    print(f"self-test 全部通过（{len(cases)} 个负例均被拦截）")
     return 0
 
 
@@ -336,6 +442,12 @@ def main() -> int:
     ap.add_argument("--tag", required=True)
     ap.add_argument("--client", required=True, type=Path)
     ap.add_argument("--self-test", action="store_true")
+    ap.add_argument(
+        "--loose-root",
+        type=Path,
+        default=None,
+        help="files_base 指向的散文件目录；默认 = <manifest 所在目录>/<files_base>",
+    )
     args = ap.parse_args()
 
     if not args.manifest.is_file():
@@ -352,13 +464,24 @@ def main() -> int:
     zip_bytes = args.zip.read_bytes()
     whitelist, max_len = extract_client_whitelist(args.client)
 
+    files_base = manifest.get("files_base")
+    if args.loose_root is not None:
+        loose_root: Path | None = args.loose_root
+    elif isinstance(files_base, str) and files_base:
+        loose_root = args.manifest.parent / files_base
+    else:
+        loose_root = None
+
     print(f"tag={args.tag} manifest.version={manifest.get('version')!r}")
     print(f"客户端白名单（取自 {args.client}）：{whitelist} 长度上限={max_len}")
+    print(f"散文件目录（files_base={files_base!r}）：{loose_root}")
 
     if args.self_test:
-        return run_self_test(manifest, zip_bytes, args.tag, whitelist, max_len)
+        return run_self_test(
+            manifest, zip_bytes, args.tag, whitelist, max_len, loose_root
+        )
 
-    errors = check(manifest, zip_bytes, args.tag, whitelist, max_len)
+    errors = check(manifest, zip_bytes, args.tag, whitelist, max_len, loose_root)
     if errors:
         print(f"校验失败（{len(errors)} 项）：", file=sys.stderr)
         for e in errors:
@@ -368,6 +491,7 @@ def main() -> int:
     print(
         f"校验通过：version={manifest.get('version')} "
         f"files={len(manifest.get('files', []))} "
+        f"散文件目录={loose_root} "
         f"zip={len(zip_bytes)} B sha256={sha256_bytes(zip_bytes)}"
     )
     return 0

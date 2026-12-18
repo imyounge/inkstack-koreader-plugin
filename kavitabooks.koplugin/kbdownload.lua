@@ -135,6 +135,42 @@ local function close_file(f)
     return true
 end
 
+-- 把已写完的临时文件 tmp 落到 dest_path，覆盖同名旧文件时**不先删旧文件**：
+--   1) 直接 os.rename（POSIX 上原子覆盖，最常见路径）；
+--   2) 平台不支持覆盖已存在文件时，先把旧文件改名为 <dest>.bak 备份，再 rename 临时文件；
+--      rename 成功 → 删除 .bak；rename 仍失败 → 把 .bak 改回原名，保证旧书不丢。
+-- 返回 true 或 nil, err（失败时 dest_path 保持旧内容或已被还原；调用方负责清理 tmp）
+function kbdownload.replaceFile(tmp, dest_path)
+    local renamed, rerr = os.rename(tmp, dest_path)
+    if renamed then return true end
+    if not util.pathExists(dest_path) then
+        return nil, rerr
+    end
+    local bak = dest_path .. ".bak"
+    local backed = os.rename(dest_path, bak)
+    if not backed then
+        -- 上次异常中断残留的 .bak 会挡住改名；它不是当前有效文件，清掉后重试一次
+        if util.pathExists(bak) then
+            util.removeFile(bak)
+            backed = os.rename(dest_path, bak)
+        end
+    end
+    if not backed then
+        logger.warn("KavitaBooks: backup old file failed", dest_path, rerr)
+        return nil, rerr
+    end
+    local ok2, rerr2 = os.rename(tmp, dest_path)
+    if ok2 then
+        util.removeFile(bak)
+        return true
+    end
+    local restored = os.rename(bak, dest_path)
+    if not restored then
+        logger.warn("KavitaBooks: restore backup failed", bak, dest_path)
+    end
+    return nil, rerr2 or rerr
+end
+
 -- 下载 remote_url 到 dest_path（dir_path 可省略，用于确保目录存在）
 -- on_progress（可选）：节流回调 on_progress(written_bytes)；
 --   若回调返回 false 表示用户取消 → 中断传输、删除 .part、返回 nil, "cancelled"
@@ -227,15 +263,9 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress)
             util.removeFile(tmp)
             return nil, _("下载文件不完整（") .. tostring(why or "invalid") .. "）"
         end
-        -- POSIX 上 os.rename 直接原子覆盖旧文件（重下失败时旧的有效文件仍保留）；
-        -- 若平台不支持覆盖已存在文件，再删除旧文件后重试一次。
-        local renamed, rerr = os.rename(tmp, dest_path)
-        if not renamed then
-            if util.pathExists(dest_path) then
-                os.remove(dest_path)
-                renamed, rerr = os.rename(tmp, dest_path)
-            end
-        end
+        -- 覆盖旧文件走 kbdownload.replaceFile：平台不支持 rename 覆盖时先备份成 .bak，
+        -- 二次失败会把 .bak 改回原名，旧书不会丢（不再「先删旧文件再重试」）。
+        local renamed, rerr = kbdownload.replaceFile(tmp, dest_path)
         if renamed then
             return true
         end
@@ -513,13 +543,7 @@ function kbdownload.download_book(remote_url, dir_path, fallback_title, ext, on_
         if not fallback or fallback == "" then fallback = "book" end
         local filename = kbdownload.sanitizeFilename(header_name or fallback, ext)
         local dest_path = dir_path .. "/" .. filename
-        local renamed, rerr = os.rename(tmp, dest_path)
-        if not renamed then
-            if util.pathExists(dest_path) then
-                os.remove(dest_path)
-                renamed, rerr = os.rename(tmp, dest_path)
-            end
-        end
+        local renamed, rerr = kbdownload.replaceFile(tmp, dest_path)
         if renamed then
             logger.info("KavitaBooks: remote download saved", filename)
             return dest_path, filename, resp_headers
