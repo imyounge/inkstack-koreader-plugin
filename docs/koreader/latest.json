@@ -5,10 +5,10 @@
   "version": "0.1.0",
   "version_code": 2,
   "min_koreader": "v2020.01",
-  "published_at": "2026-12-18T20:11:51+08:00",
+  "published_at": "2026-12-18T23:00:24+08:00",
   "notes": "版本线重置：1.x 为历史版本线（既有 tag / Release 保留、不改、不删），0.x 为新主线；本版起始 `0.1.0`，版本规则 `0.MINOR.PATCH`。 清单新增可选整数字段 `version_code`（schema 仍为 1）：客户端双方都带合法数值时按整数比较升级，否则回退 `major.minor.patch` 三段数值比较；字段缺失兼容旧清单不报错，非法值（0、负数、小数、字符串、布尔）拒绝该清单。本版 `PLUGIN_VERSION_CODE = 2`。 含 FR-26：云同步根与书源解绑、三源首页接入云端导入；进度单权威、端点记录与端点切换冲突选择；下载按 docHash 去重复用；通用协议与地址模板填表辅助文案及中英 i18n。 升级过渡：1.x 旧客户端先由三段比较识别过渡版 `v1.6.1`（`version_code = 1`），再由 `version_code 2 > 1` 提示升级到本版；一直停留 ≤1.6.0 的旧客户端三段比较 `0.1.0 < 1.6.0`，不会收到 0.x 提示也不会被降级，需手动安装本版 zip。",
   "files_base": "files/0.1.0",
-  "total_size": 737845,
+  "total_size": 737887,
   "files": [
     {
       "path": "_meta.lua",
@@ -57,8 +57,13 @@
     },
     {
       "path": "kbi18n.lua",
-      "size": 2021,
-      "sha256": "1f39358614e66efd3a30e64e82f4b838fe4c69a302ee16d313233a8ca97ad156"
+      "size": 2013,
+      "sha256": "ed04f1757895d997e698a9c35aa02cbf4246d97367cb8977760d5659e52719ec"
+    },
+    {
+      "path": "kblocale.lua",
+      "size": 49108,
+      "sha256": "cad5a0c95b09df606b7f2962e7c7292a439acb01d2e891be5eeb1b9084260a89"
     },
     {
       "path": "kboffline.lua",
@@ -129,14 +134,9 @@
       "path": "icons/kavita_bookshelf.svg",
       "size": 6283,
       "sha256": "ff6e566650b5532091743b5cd8169da3c8e4715315bbe6091e9ab17265724dd7"
-    },
-    {
-      "path": "locale/en_US.lua",
-      "size": 49058,
-      "sha256": "09b54f39a2f21d8c5c7bbd58eb1c5c1ab8928a80395e2e29cb543bb70b74a119"
     }
   ],
   "zip": "kavitabooks-koreader-plugin.zip",
-  "zip_size": 187634,
-  "zip_sha256": "bb2d1517ab7afc8bf5489bea213e8960e909c8a672fcc3433ae9a24378f3d52c"
+  "zip_size": 187642,
+  "zip_sha256": "93d53bb4e9f8c39dc2e610802639d86a2ea1fdb76054274f1a0a5ac5ad1ae336"
 }
