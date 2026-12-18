@@ -1108,7 +1108,9 @@ end
 function kbwebdavsync.onSuspend(plugin)
     if not kbwebdavsync.isEnabled() then return end
     kbwebdavsync.captureAndQueue(plugin, { notify = false })
-    kbwebdavsync.drainQueue(plugin, { notify = false })
+    -- 挂起前必须把队列推完：设备休眠后网络不可用，分片异步来不及执行；挂起路径没有界面交互，
+    -- 短暂阻塞可接受，因此显式 sync（不走 drainQueue 默认的分片异步）。
+    kbwebdavsync.drainQueue(plugin, { notify = false, sync = true })
 end
 
 function kbwebdavsync.onResume(plugin)
@@ -1128,69 +1130,88 @@ function kbwebdavsync.onNetworkConnected(plugin)
     end
 end
 
--- 串行队列：同一时间只发一个 PUT，队列里同文档只保留最新记录
-function kbwebdavsync.drainQueue(plugin, opts)
-    opts = opts or {}
-    if runtime.inflight then return end
-    if not kbwebdavsync.isEnabled() then return end
+-- 终态失败：客户端再重试也不会成功，不入队（避免无限回队首重试）。
+-- 412 已在 pushProgress 内按「重读 + 新者胜」重试过（上限 2 次）；400/404/405/409/410/413/414/415/422/451
+-- 属请求本身不合法或资源不存在；401/403 认证/权限问题沿用既有「不重试」。
+-- 本地编码/记录类错误（encode / bad_record / bad_doc_hash）同样不入队。
+-- 网络不可用、5xx、回读校验失败（readback）等瞬时失败仍放回队首延迟重试。
+local TERMINAL_PUSH_CODES = {
+    [400] = true, [404] = true, [405] = true, [409] = true, [410] = true,
+    [412] = true, [413] = true, [414] = true, [415] = true, [422] = true, [451] = true,
+}
+local TERMINAL_PUSH_TAGS = { encode = true, bad_record = true, bad_doc_hash = true }
+
+local function is_terminal_push_failure(code, err)
+    if code == 401 or code == 403 then return true end
+    local n = tonumber(code)
+    if n and TERMINAL_PUSH_CODES[n] then return true end
+    if type(code) == "string" and TERMINAL_PUSH_TAGS[code] then return true end
+    local msg = tostring(err or "")
+    if msg:find("认证失败", 1, true) or msg:find("无权限", 1, true) then return true end
+    return false
+end
+kbwebdavsync.isTerminalPushFailure = is_terminal_push_failure
+
+-- 处理队首一条记录：返回 true 表示继续处理下一条，false 表示本轮停止（队列已空 / 停用 / 遇到失败）
+local function drain_one(plugin, opts)
+    if not kbwebdavsync.isEnabled() then return false end
     local queue = read_queue()
-    if #queue == 0 then return end
-    runtime.inflight = true
-    while #queue > 0 do
-        if not kbwebdavsync.isEnabled() then break end
-        local item = table.remove(queue, 1)
-        write_queue(queue)
-        local result, err, code = kbwebdavsync.pushProgress(item, opts)
-        if result then
-            if result.status == "ok" or result.status == "already_synced" then
-                kbwebdavsync.markSynced(item.document, item.updated_at)
-                kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
-                if result.status == "ok" then
-                    logger.info("KavitaBooks: WebDAV progress pushed", tostring(item.document):sub(1, 8), item.updated_at)
-                end
-            elseif result.status == "remote_newer" then
-                local rec = result.record
-                kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
-                kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
-                logger.info("KavitaBooks: WebDAV push adopted newer remote", tostring(item.document):sub(1, 8), rec.updated_at)
-            elseif result.status == "equal_no_retry" then
-                local rec = result.record
-                local meta = kbwebdavsync.getLocalMeta(item.document)
-                local decision = kbwebdavsync.evaluateConflict(meta, item, rec)
-                if decision.decision == "choose" then
-                    -- 端点切换后的未决冲突：弹窗选择；UI 不可用则保持待决，不静默采纳远端。
-                    kbwebdavsync.promptConflictChoice(item.document, item, rec,
-                        runtime.state and runtime.state.ui, function(choice)
-                            if choice == "local" then
-                                kbwebdavsync.applyConflictChoice("local", item.document, item, rec,
-                                    runtime.state and runtime.state.ui)
-                            elseif choice == "remote" then
-                                kbwebdavsync.applyConflictChoice("remote", item.document, item, rec,
-                                    runtime.state and runtime.state.ui)
-                            end
-                        end)
-                elseif rec then
-                    kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
-                    kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
-                end
-                logger.info("KavitaBooks: WebDAV push equal_no_retry", tostring(item.document):sub(1, 8))
+    if #queue == 0 then return false end
+    local item = table.remove(queue, 1)
+    write_queue(queue)
+    local result, err, code = kbwebdavsync.pushProgress(item, opts)
+    if result then
+        if result.status == "ok" or result.status == "already_synced" then
+            kbwebdavsync.markSynced(item.document, item.updated_at)
+            kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
+            if result.status == "ok" then
+                logger.info("KavitaBooks: WebDAV progress pushed", tostring(item.document):sub(1, 8), item.updated_at)
             end
-        else
-            logger.warn("KavitaBooks: WebDAV progress push failed", tostring(item.document):sub(1, 8), tostring(err))
-            local auth_fail = (code == 401 or code == 403) or tostring(err or ""):find("认证失败", 1, true)
-                or tostring(err or ""):find("无权限", 1, true)
-            if not auth_fail then
-                -- 网络/服务端错误：放回队首稍后重试
-                table.insert(queue, 1, item)
-                write_queue(queue)
+        elseif result.status == "remote_newer" then
+            local rec = result.record
+            kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+            kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
+            logger.info("KavitaBooks: WebDAV push adopted newer remote", tostring(item.document):sub(1, 8), rec.updated_at)
+        elseif result.status == "equal_no_retry" then
+            local rec = result.record
+            local meta = kbwebdavsync.getLocalMeta(item.document)
+            local decision = kbwebdavsync.evaluateConflict(meta, item, rec)
+            if decision.decision == "choose" then
+                -- 端点切换后的未决冲突：弹窗选择；UI 不可用则保持待决，不静默采纳远端。
+                kbwebdavsync.promptConflictChoice(item.document, item, rec,
+                    runtime.state and runtime.state.ui, function(choice)
+                        if choice == "local" then
+                            kbwebdavsync.applyConflictChoice("local", item.document, item, rec,
+                                runtime.state and runtime.state.ui)
+                        elseif choice == "remote" then
+                            kbwebdavsync.applyConflictChoice("remote", item.document, item, rec,
+                                runtime.state and runtime.state.ui)
+                        end
+                    end)
             end
-            if opts.notify ~= false then
-                show_status(T(_("进度同步失败：%1"), tostring(err or _("未知错误"))), 3)
-            end
-            break
+            -- 同端点 equal_no_retry：**保持本机、不覆盖、不重试**（与拉取路径 pullOnOpen 一致），
+            -- 不再把远端记录写进本机 meta；冲突保持待决，等本机进度变化、时间戳分出新旧后再推。
+            logger.info("KavitaBooks: WebDAV push equal_no_retry kept local", tostring(item.document):sub(1, 8))
         end
-        queue = read_queue()
+        return true
     end
+    logger.warn("KavitaBooks: WebDAV progress push failed", tostring(item.document):sub(1, 8), tostring(err), tostring(code))
+    if is_terminal_push_failure(code, err) then
+        -- 终态失败：直接丢弃，不入队（重试也不会成功）；记录保持未同步，等下次进度变化再推
+        logger.info("KavitaBooks: WebDAV push dropped (terminal failure)", tostring(item.document):sub(1, 8), tostring(code))
+    else
+        -- 网络/服务端瞬时错误：放回队首稍后重试
+        local q = read_queue()
+        table.insert(q, 1, item)
+        write_queue(q)
+    end
+    if opts.notify ~= false then
+        show_status(T(_("进度同步失败：%1"), tostring(err or _("未知错误"))), 3)
+    end
+    return false
+end
+
+local function finish_drain(plugin, opts)
     runtime.inflight = false
     -- 若仍有失败队列，延迟重试一次（不阻塞阅读）
     local remain = read_queue()
@@ -1203,6 +1224,33 @@ function kbwebdavsync.drainQueue(plugin, opts)
         end
         UIManager:scheduleIn(PUSH_RETRY_DELAY, runtime.retry_reminder)
     end
+end
+
+-- 串行队列：同一时间只发一个 PUT，队列里同文档只保留最新记录。
+-- 执行方式：有 UI 时**移出调用方（UI 回调）线程**——下一轮事件循环才开始，且每处理完一条就把控制权
+-- 交还事件循环（分片），避免弱网下多段阻塞 HTTP 串行卡住界面；无 UI 或 opts.sync=true 时同步跑完
+-- （挂起前必须推完队列，测试也需要确定性）。
+function kbwebdavsync.drainQueue(plugin, opts)
+    opts = opts or {}
+    if runtime.inflight then return end
+    if not kbwebdavsync.isEnabled() then return end
+    if #read_queue() == 0 then return end
+    runtime.inflight = true
+    local UIManager = get_ui_modules()
+    local can_defer = UIManager and type(UIManager.scheduleIn) == "function" and not opts.sync
+    if can_defer then
+        local function step()
+            if drain_one(plugin, opts) and kbwebdavsync.isEnabled() and #read_queue() > 0 then
+                UIManager:scheduleIn(0, step)
+            else
+                finish_drain(plugin, opts)
+            end
+        end
+        UIManager:scheduleIn(0, step)
+        return
+    end
+    while drain_one(plugin, opts) do end
+    finish_drain(plugin, opts)
 end
 
 local function drop_queued_upto(doc, upto_ts)
@@ -1247,10 +1295,10 @@ function kbwebdavsync.pushCurrent(plugin, opts)
                                 runtime.state and runtime.state.ui)
                         end
                     end)
-            elseif rec then
-                kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
-                kbwebdavsync.setMetaEndpoint(snap.document, kbwebdavsync.currentEndpoint())
             end
+            -- 同端点 equal_no_retry：**保持本机、不覆盖、不重试**（与拉取路径 pullOnOpen 一致），
+            -- 不再把远端记录写进本机 meta；冲突保持待决，等本机进度变化、时间戳分出新旧后再推。
+            logger.info("KavitaBooks: WebDAV push equal_no_retry kept local", tostring(snap.document):sub(1, 8))
         end
         return result, nil
     end

@@ -184,9 +184,21 @@ local function contentTypeOf(headers)
     return v:gsub("^%s+", ""):gsub("%s+$", ""):lower()
 end
 
+-- 合法 OPDS feed 的 Content-Type：Atom 首选，但 application/xml / text/xml 同样是常见服务端返回
+-- （不少 OPDS 实现直接回 application/xml 或 text/xml），此前只认 atom 前缀会把合法 feed 误拒。
+-- 忽略 charset 等参数；结构校验（doc.name == "feed"）不变。
+local ATOM_CONTENT_TYPES = {
+    ["application/atom+xml"] = true,
+    ["application/xml"] = true,
+    ["text/xml"] = true,
+}
+
 function kbgopds.isAtomContentType(headers)
     local ct = contentTypeOf(headers)
-    return ct:sub(1, #"application/atom+xml") == "application/atom+xml"
+    local main = ct:match("^([^;]+)")
+    if not main then return false end
+    main = main:gsub("^%s+", ""):gsub("%s+$", "")
+    return ATOM_CONTENT_TYPES[main] == true
 end
 
 ------------------------------------------------------------------------
