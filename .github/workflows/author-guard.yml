@@ -1,6 +1,10 @@
 name: 提交身份守卫
 
-# 目的：只允许 imyounge 身份（KOReader 另允许 dependabot 作为作者）进入本仓库。
+# 目的：只允许白名单身份进入本仓库。
+# 作者白名单：imyounge <344119017+imyounge@users.noreply.github.com>、
+#             imyounge <y296806169@163.com>；KOReader 另允许 dependabot[bot] 作为作者。
+# 提交者白名单：上述两个 imyounge 身份，另允许 GitHub <noreply@github.com>（web-flow）。
+# 拒绝：Youngea / 64700468+Youngea@…、未列出的邮箱、无前缀 imyounge@users.noreply.github.com。
 # 触发：任意分支 / 任意 tag 的 push（不限定分支），校验「本次推送引入的提交」。
 # 范围：$GITHUB_EVENT_BEFORE..$GITHUB_SHA；当 before 为全 0（新分支 / 新 tag）
 #       或在本地不可达时，改为 $GITHUB_SHA --not origin/main，避免误伤历史提交。
@@ -34,10 +38,16 @@ jobs:
           set -euo pipefail
 
           allowed_name="imyounge"
-          allowed_email="344119017+imyounge@users.noreply.github.com"
+          allowed_emails=("344119017+imyounge@users.noreply.github.com" "y296806169@163.com")
+          webflow_name="GitHub"
+          webflow_email="noreply@github.com"
           bot_name="dependabot[bot]"
           bot_email="49699333+dependabot[bot]@users.noreply.github.com"
           zero="0000000000000000000000000000000000000000"
+
+          is_imyounge() {
+            [ "$1" = "$allowed_name" ] && { [ "$2" = "${allowed_emails[0]}" ] || [ "$2" = "${allowed_emails[1]}" ]; }
+          }
 
           if [ "${EVENT_DELETED:-false}" = "true" ]; then
             echo "引用被删除，跳过校验"
@@ -79,14 +89,17 @@ jobs:
             checked=$((checked + 1))
             author_ok=0
             committer_ok=0
-            if [ "$an" = "$allowed_name" ] && [ "$ae" = "$allowed_email" ]; then
+            if is_imyounge "$an" "$ae"; then
               author_ok=1
             fi
             if [ "${ALLOW_DEPENDABOT_AUTHOR}" = "true" ] \
                && [ "$an" = "$bot_name" ] && [ "$ae" = "$bot_email" ]; then
               author_ok=1
             fi
-            if [ "$cn" = "$allowed_name" ] && [ "$ce" = "$allowed_email" ]; then
+            if is_imyounge "$cn" "$ce"; then
+              committer_ok=1
+            fi
+            if [ "$cn" = "$webflow_name" ] && [ "$ce" = "$webflow_email" ]; then
               committer_ok=1
             fi
             if [ "$author_ok" -ne 1 ] || [ "$committer_ok" -ne 1 ]; then
@@ -97,7 +110,7 @@ jobs:
 
           echo "本次校验提交数：${checked}，违规数：${violations}"
           if [ "$violations" -gt 0 ]; then
-            echo "::error::发现 ${violations} 个非白名单身份的提交：作者与提交者必须均为 ${allowed_name} <${allowed_email}>"
+            echo "::error::发现 ${violations} 个非白名单身份的提交：作者须为 imyounge（两个白名单邮箱）或 dependabot[bot]；提交者须为 imyounge（两个白名单邮箱）或 GitHub <noreply@github.com>"
             exit 1
           fi
           echo "通过：本次推送引入的提交作者/提交者均在白名单内"
