@@ -192,6 +192,21 @@ local function guardOnlineAction(action)
 end
 kbpages.guardOnlineAction = guardOnlineAction
 
+-- FR-26：云端导入入口（Kavita / 通用 OPDS / WebDAV 三书源首页复用同一函数）。
+-- 离线走在线专属门禁；云同步根未配置时给出明确提示并引导去设置，不再要求书源必须是 WebDAV。
+local function enterCloudImport(plugin)
+    if not guardOnlineAction("cloud_import") then return end
+    if not kbsettings.isCloudSyncConfigured() then
+        UIManager:show(InfoMessage:new{
+            text = _("尚未配置云同步目录：请在设置 → 云同步目录 / 云端导入 中填写 WebDAV 根地址，或开启「复用 WebDAV 书源」。"),
+            timeout = 4,
+        })
+        return
+    end
+    showCloudImport(plugin, {})
+end
+kbpages.enterCloudImport = enterCloudImport
+
 -- 后台探测：延迟约半个探测超时后非阻塞复检；恢复在线则关闭本地兜底页并切到在线视图，
 -- 仍离线则静默保持本地视图（不弹错误、不反复提示）。页面已离开时回调直接丢弃。
 local function scheduleBackgroundProbe(plugin)
@@ -2570,6 +2585,13 @@ local function generic_download_and_open(plugin, series_title, book, opts)
             show_error(filename_or_err, _("下载失败"))
             return
         end
+        -- FR-26 docHash 去重：本机已有同哈希有效文件时，删除重复下载并复用既有路径。
+        local kept, _hash, duplicated = kbdownload.dedupeByHash(path)
+        if duplicated then
+            logger.info("KavitaBooks: duplicate docHash, reusing existing file", kept)
+            path = kept
+            filename_or_err = kept:match("([^/]+)$") or filename_or_err
+        end
         local filename = filename_or_err
         book.filename = filename
         book.saved_path = path
@@ -2882,6 +2904,15 @@ function kbpages.showGenericHomeMenu(plugin, grid)
             },
             {
                 {
+                    text = _("云端导入…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        enterCloudImport(plugin)
+                    end,
+                },
+            },
+            {
+                {
                     text = _("阅读统计与目标…"),
                     callback = function()
                         UIManager:close(dialog)
@@ -3093,6 +3124,10 @@ showGenericHome = function(plugin, opts)
             view_cb = function()
                 kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
                 reopen_home()
+            end,
+            cloud_text = _("云端导入"),
+            cloud_cb = function()
+                enterCloudImport(plugin)
             end,
             meta_text_cb = function(e)
                 if e.kind == "local_read" then return _("本机阅读") end
@@ -3675,7 +3710,7 @@ showWebdavHome = function(plugin, opts)
             end,
             cloud_text = _("云端导入"),
             cloud_cb = function()
-                if guardOnlineAction("cloud_import") then showCloudImport(plugin, {}) end
+                enterCloudImport(plugin)
             end,
             meta_text_cb = function(e)
                 if e.kind == "local_read" then return _("本机阅读") end
@@ -3847,9 +3882,8 @@ end
 showCloudImport = function(plugin, opts)
     opts = opts or {}
     NetworkMgr:runWhenConnected(function()
-        local root_url = kbwebdav.getRootUrl()
-        if not root_url or root_url == "" then
-            show_error(_("请先在设置中配置 WebDAV 根 URL"))
+        if not kbsettings.isCloudSyncConfigured() then
+            show_error(_("请先在设置中配置云同步目录 / 云端导入 WebDAV 根 URL"))
             return
         end
         local busy = show_busy(_("正在读取云端导入目录…"))
@@ -4036,6 +4070,10 @@ function kbpages.showHome(plugin, opts)
             view_cb = function()
                 kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
                 reopen()
+            end,
+            cloud_text = _("云端导入"),
+            cloud_cb = function()
+                enterCloudImport(plugin)
             end,
             meta_text_cb = function(e)
                 if e and e.kind == "series" then
@@ -4480,6 +4518,15 @@ function kbpages.showHomeMenu(plugin, grid)
                         UIManager:close(dialog)
                         kbpages.closeAll()
                         kbpages.showHome(plugin)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("云端导入…"),
+                    callback = function()
+                        UIManager:close(dialog)
+                        enterCloudImport(plugin)
                     end,
                 },
             },
@@ -5324,6 +5371,13 @@ function kbpages.downloadAndOpen(plugin, series_title, book, opts)
             show_error(err, _("下载失败"))
             return
         end
+        -- FR-26 docHash 去重：本机已有同哈希有效文件时，删除重复下载并复用既有路径。
+        local kept, _hash, duplicated = kbdownload.dedupeByHash(path)
+        if duplicated then
+            logger.info("KavitaBooks: duplicate docHash, reusing existing file", kept)
+            path = kept
+            if dir and dir ~= kbsettings.getDownloadDir() then pcall(lfs.rmdir, dir) end
+        end
         logger.info("KavitaBooks: downloaded", path)
         if opts.book_entry then
             if cell then cell:setLocalCount(1) end
@@ -5928,6 +5982,58 @@ function kbpages.devAuto(plugin, action)
             expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_code = -1, files = files }) == nil, "reject_code_negative")
             expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_code = 1.5, files = files }) == nil, "reject_code_fraction")
             expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_code = true, files = files }) == nil, "reject_code_boolean")
+            -- Nightly 通道与 version_name：展示/跳过标识、清单校验、通道选择与跨渠道比较
+            local m_nightly = kbupdate.validateManifest({
+                schema = 1, version = "0.1.0", version_code = 506520,
+                version_name = "0.1.0-nightly.20261219", channel = "nightly", files = files,
+            })
+            expect(m_nightly ~= nil and m_nightly.version == "0.1.0" and m_nightly.version_code == 506520
+                and m_nightly.version_name == "0.1.0-nightly.20261219" and m_nightly.channel == "nightly",
+                "manifest_nightly_ok")
+            expect(kbupdate.displayName(m_nightly) == "0.1.0-nightly.20261219", "display_prefers_version_name")
+            local m_old = kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_code = 2, files = files })
+            expect(m_old ~= nil and m_old.version_name == nil and kbupdate.displayName(m_old) == "0.1.0",
+                "display_fallback_version")
+            expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_name = "", files = files }) == nil,
+                "reject_version_name_empty")
+            expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_name = 123, files = files }) == nil,
+                "reject_version_name_number")
+            expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", version_name = "0.1.0 nightly", files = files }) == nil,
+                "reject_version_name_space")
+            expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", channel = 1, files = files }) == nil,
+                "reject_channel_number")
+            expect(kbupdate.validateManifest({ schema = 1, version = "0.1.0", channel = "nightly", files = files }) ~= nil,
+                "accept_channel_string")
+            -- 跨渠道：Nightly code 506520 高于稳定 0.1.0(2) / 过渡版 1.6.1(1)
+            expect(kbupdate.isNewer("0.1.0", "0.1.0", 506520, 2), "nightly_code_newer_than_stable_010")
+            expect(kbupdate.isNewer("0.1.0", "1.6.1", 506520, 1), "nightly_code_newer_than_bridge_161")
+            expect(not kbupdate.isNewer("0.1.0", "1.6.1", 2, 506520), "stable_code_not_newer_than_nightly")
+            expect(not kbupdate.isNewer("0.1.0", "0.1.0", 506520, 506520), "nightly_same_code_not_newer")
+            -- 切回稳定版：稳定 code 更小 → 不降级；下一稳定版 code 更大 → 自动切回
+            expect(not kbupdate.isNewer("0.1.0", "0.1.0", 2, 506520), "switch_back_no_downgrade")
+            expect(kbupdate.isNewer("0.2.0", "0.1.0", 520000, 506520), "next_stable_newer_than_nightly")
+            -- 通道选择：内部构建无 NIGHTLY_MANIFEST_URL → 请求 nightly 回退稳定清单；公开快照有值 → 指向夜间地址
+            expect(kbupdate.normalizeChannel("bogus") == "stable", "channel_normalize_bogus")
+            if kbupdate.supportsNightly() then
+                expect(kbupdate.normalizeChannel("nightly") == "nightly", "channel_nightly_supported")
+                expect(kbupdate.manifestUrlFor("nightly") == kbupdate.NIGHTLY_MANIFEST_URL, "manifest_url_nightly")
+                expect(kbupdate.NIGHTLY_MANIFEST_URL ~= kbupdate.DEFAULT_MANIFEST_URL, "nightly_url_differs")
+            else
+                expect(kbupdate.normalizeChannel("nightly") == "stable", "channel_nightly_fallback")
+                expect(kbupdate.manifestUrlFor("nightly") == kbupdate.DEFAULT_MANIFEST_URL, "manifest_url_nightly_fallback")
+            end
+            -- kbsettings 通道读写（白名单）与 update_url 覆盖优先级；测试后恢复现场
+            local prev_channel = kbsettings.getUpdateChannel()
+            local prev_url = kbsettings.getUpdateUrl()
+            kbsettings.setUpdateChannel("nightly")
+            expect(kbsettings.getUpdateChannel() == "nightly", "setting_channel_nightly")
+            kbsettings.setUpdateChannel("bogus")
+            expect(kbsettings.getUpdateChannel() == "stable", "setting_channel_whitelist")
+            kbsettings.setUpdateUrl("https://example.com/custom/latest.json")
+            kbsettings.setUpdateChannel("nightly")
+            expect(kbupdate.manifestUrl() == "https://example.com/custom/latest.json", "update_url_override_first")
+            kbsettings.setUpdateUrl(prev_url)
+            kbsettings.setUpdateChannel(prev_channel)
             expect(not kbupdate.isAllowedUrl("http://example.com/latest.json"), "reject_http_remote")
             expect(kbupdate.isAllowedUrl("https://example.com/latest.json"), "allow_https")
             expect(kbupdate.isAllowedUrl("http://127.0.0.1:18766/latest.json"), "allow_loopback")

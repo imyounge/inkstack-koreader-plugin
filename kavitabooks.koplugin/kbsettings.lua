@@ -3,7 +3,9 @@ Kavita Books 设置存储（settings/kavitabooks.lua）
 --]]--
 
 local DataStorage = require("datastorage")
-local _ = require("kbi18n")._
+local i18n = require("kbi18n")
+local _ = i18n._
+local T = i18n.T
 local LuaSettings = require("luasettings")
 local logger = require("logger")
 
@@ -166,6 +168,92 @@ end
 function kbsettings.setWebdavPassword(v)
     get():saveSetting("webdav_password", type(v) == "string" and v or "")
     get():flush()
+end
+
+-- ================= FR-26：本地导入云同步根（与书源解耦；当前仅 WebDAV） =================
+-- 独立 raw keys：不复用书源 webdav_*，避免书源与云同步目标耦合。
+-- 解析语义与 Android SettingsStore.effectiveCloudConfig() 对齐：
+--   显式 cloud_sync_url 优先；否则开启复用且 WebDAV 书源已配置时回退书源 WebDAV 的 url/user/password。
+
+function kbsettings.getCloudSyncUrl()
+    return kbsettings.normalizeUrl(get():readSetting("cloud_sync_url"))
+end
+function kbsettings.setCloudSyncUrl(url)
+    get():saveSetting("cloud_sync_url", trim(url))
+    get():flush()
+end
+function kbsettings.getCloudSyncUsername()
+    return trim(get():readSetting("cloud_sync_username"))
+end
+function kbsettings.setCloudSyncUsername(v)
+    get():saveSetting("cloud_sync_username", trim(v))
+    get():flush()
+end
+function kbsettings.getCloudSyncPassword()
+    return readRaw("cloud_sync_password")
+end
+function kbsettings.setCloudSyncPassword(v)
+    get():saveSetting("cloud_sync_password", type(v) == "string" and v or "")
+    get():flush()
+end
+-- 「复用 WebDAV 书源」快捷开关：默认开；未单独填写云同步地址时回退书源 WebDAV 配置。
+function kbsettings.getCloudSyncReuseWebdav()
+    local v = get():readSetting("cloud_sync_reuse_webdav")
+    if v == nil then return true end
+    return v and true or false
+end
+function kbsettings.setCloudSyncReuseWebdav(on)
+    get():saveSetting("cloud_sync_reuse_webdav", on and true or false)
+    get():flush()
+end
+
+-- 有效云同步配置。返回 { url, username, password, source="explicit"|"reuse_webdav"|"none", reuse=bool }
+-- 不含 force 等额外字段；协议契约（远端目录 / v1 JSON 字段）不在此层变更。
+function kbsettings.effectiveCloudSyncConfig()
+    local reuse = kbsettings.getCloudSyncReuseWebdav()
+    local explicit_url = kbsettings.getCloudSyncUrl()
+    if explicit_url ~= "" then
+        return {
+            url = explicit_url,
+            username = kbsettings.getCloudSyncUsername(),
+            password = kbsettings.getCloudSyncPassword(),
+            source = "explicit",
+            reuse = reuse,
+        }
+    end
+    if reuse and kbsettings.getWebdavUrl() ~= "" then
+        return {
+            url = kbsettings.getWebdavUrl(),
+            username = kbsettings.getWebdavUsername(),
+            password = kbsettings.getWebdavPassword(),
+            source = "reuse_webdav",
+            reuse = true,
+        }
+    end
+    return { url = "", username = "", password = "", source = "none", reuse = reuse }
+end
+
+function kbsettings.isCloudSyncConfigured()
+    return kbsettings.effectiveCloudSyncConfig().url ~= ""
+end
+
+-- 界面展示「解析后的实际进度目标」（FR-26 ②），不只显示源类型名称。
+-- 仅用于文案；host/地址来自本机配置，不写入日志或远端记录。
+function kbsettings.getProgressTargetDescription()
+    local mode = kbsettings.getProgressSyncMode()
+    local function host_of(url)
+        local s = trim(url)
+        if s == "" then return _("未配置") end
+        return s
+    end
+    if mode == "kavita" then
+        return T(_("Kavita 内置 kosync：%1"), host_of(kbsettings.getServer()))
+    elseif mode == "kosync" then
+        return T(_("标准 kosync：%1"), host_of(kbsettings.getKosyncUrl()))
+    elseif mode == "webdav" then
+        return T(_("WebDAV 进度文件：%1"), host_of(kbsettings.getWebdavUrl()))
+    end
+    return _("仅本机")
 end
 
 -- 标准 kosync（KOReader 端不内置客户端，仅存配置并切换说明文案；由自带 Progress sync 使用）
@@ -399,6 +487,19 @@ end
 
 function kbsettings.setUpdateAutoCheck(on)
     get():saveSetting("update_auto_check", on and true or false)
+    get():flush()
+end
+
+-- 更新通道：stable（默认）/ nightly（尝鲜）。
+-- 是否真正提供 Nightly 由 kbupdate.supportsNightly()（NIGHTLY_MANIFEST_URL 非空）决定；不支持时 kbupdate 一律回退稳定清单。
+function kbsettings.getUpdateChannel()
+    local v = trim(get():readSetting("update_channel"))
+    if v == "nightly" then return "nightly" end
+    return "stable"
+end
+
+function kbsettings.setUpdateChannel(v)
+    get():saveSetting("update_channel", v == "nightly" and "nightly" or "stable")
     get():flush()
 end
 

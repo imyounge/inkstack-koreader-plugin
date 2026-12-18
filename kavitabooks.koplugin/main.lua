@@ -34,9 +34,9 @@ local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
 local kboffline = require("kboffline")
 
-local PLUGIN_VERSION = "1.6.1"
--- 清单 version_code 单调递增，与版本号数字无关；比较升级优先看该整数。
-local PLUGIN_VERSION_CODE = 1
+local PLUGIN_VERSION = "0.1.0"
+-- 清单 version_code 单调递增，与 0.x 版本号数字无关；比较升级优先看该整数。
+local PLUGIN_VERSION_CODE = 2
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 
@@ -370,7 +370,7 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back)
         title = is_opds and _("通用 OPDS 书源") or _("WebDAV 书源"),
         fields = {
             {
-                description = is_opds and _("OPDS 根 URL") or _("WebDAV 根 URL"),
+                description = is_opds and _("OPDS 根 URL（Grimmory /api/v1/opds；Komga /opds/v1.2/catalog；Calibre-Web /opds）") or _("WebDAV 根 URL"),
                 text = url,
                 hint = is_opds and "http://host:3012/api/v1/opds" or "http://host:5005/books",
             },
@@ -494,6 +494,82 @@ function KavitaBooks:showKosyncFieldsDialog(on_back, activate)
     dialog:onShowKeyboard()
 end
 
+-- FR-26：独立云同步根（本地导入）配置；与书源 WebDAV 配置解耦，可快捷复用 WebDAV 书源。
+-- 显式填写的云同步地址优先；留空且开启复用时回退书源 WebDAV 的 url/user/password。
+function KavitaBooks:showCloudSyncDialog(on_saved)
+    local reuse = kbsettings.getCloudSyncReuseWebdav()
+    local dialog
+    local function close_dialog()
+        UIManager:close(dialog)
+        if on_saved then UIManager:nextTick(on_saved) end
+    end
+    dialog = MultiInputDialog:new{
+        title = reuse and _("云同步目录 · 复用 WebDAV 书源：开") or _("云同步目录 · 复用 WebDAV 书源：关"),
+        fields = {
+            {
+                description = _("云同步 WebDAV 根 URL（留空则复用 WebDAV 书源）"),
+                text = kbsettings.getCloudSyncUrl(),
+                hint = "http://host:5005/sync",
+            },
+            {
+                description = _("云同步用户名（可选；留空跟随复用配置）"),
+                text = kbsettings.getCloudSyncUsername(),
+            },
+            {
+                description = _("云同步密码（可选；留空跟随复用配置）"),
+                text = kbsettings.getCloudSyncPassword(),
+                text_type = "password",
+            },
+        },
+        buttons = {
+            {
+                {
+                    text = _("取消"),
+                    id = "close",
+                    callback = function() close_dialog() end,
+                },
+                {
+                    text = reuse and _("复用 WebDAV 书源：开") or _("复用 WebDAV 书源：关"),
+                    callback = function()
+                        kbsettings.setCloudSyncReuseWebdav(not reuse)
+                        UIManager:close(dialog)
+                        UIManager:nextTick(function() self:showCloudSyncDialog(on_saved) end)
+                    end,
+                },
+                {
+                    text = _("保存"),
+                    callback = function()
+                        local fields = dialog:getFields()
+                        local f = {
+                            url = trim(fields[1] or ""),
+                            username = trim(fields[2] or ""),
+                            password = fields[3] or "",
+                        }
+                        if f.url ~= "" then
+                            if #f.url > 2048 or f.url:find("[%s\"'<>]") then
+                                UIManager:show(InfoMessage:new{ text = _("云同步地址格式不正确"), timeout = 4 })
+                                return
+                            end
+                            local scheme = f.url:match("^(%a[%w+.-]*)://")
+                            if scheme and scheme:lower() ~= "http" and scheme:lower() ~= "https" then
+                                UIManager:show(InfoMessage:new{ text = _("云同步地址仅支持 http:// 或 https://"), timeout = 4 })
+                                return
+                            end
+                        end
+                        kbsettings.setCloudSyncUrl(f.url)
+                        kbsettings.setCloudSyncUsername(f.username)
+                        kbsettings.setCloudSyncPassword(f.password)
+                        self:resetDataClients()
+                        close_dialog()
+                    end,
+                },
+            },
+        },
+    }
+    UIManager:show(dialog)
+    dialog:onShowKeyboard()
+end
+
 -- 书源与进度源设置（连接向导）：书源三选一 + 进度源三选一
 function KavitaBooks:showConnectionDialog(on_saved)
     local hub
@@ -588,6 +664,15 @@ function KavitaBooks:showConnectionDialog(on_saved)
                     callback = function()
                         close_hub()
                         UIManager:nextTick(function() self:showKosyncFieldsDialog(open_hub, false) end)
+                    end,
+                },
+            },
+            {
+                {
+                    text = _("地址模板与认证差异说明…"),
+                    callback = function()
+                        close_hub()
+                        UIManager:nextTick(function() self:showSourceProtocolHelp(open_hub) end)
                     end,
                 },
             },
@@ -820,8 +905,11 @@ function KavitaBooks:showKosyncHelp(on_back)
 4. 写入使用 ETag 条件请求（If-Match / If-None-Match）；412 冲突会重读按新者胜重试（最多 2 次），写后回读校验兼容忽略条件头的服务端
 5. 进度文件只含 schema / document / progress / percentage / device / device_id / updated_at，不含书名与路径
 6. 仅与配置的 WebDAV 根 URL 同源发送 Basic 凭据；空用户名/密码时不发送 Authorization
+7. 切换到新的 WebDAV 根后首次同步，若两端时间戳相同但进度内容不同、无法安全判定新旧，会弹窗让你选择「使用本机」或「使用远端」，不会静默覆盖
+8. 每条进度记录在本机记录「最后同步端点」（规范化根 URL，不含凭据）；远端 v1 字段不变
 
-说明：Android 端按同一协议读写同一文件即可互通；测试可用 KOReader 本机或脚本模拟对端。]]), root)
+说明：Android 端按同一协议读写同一文件即可互通；测试可用 KOReader 本机或脚本模拟对端。
+kavita / 标准 kosync 模式下进度同步由 KOReader 自带 Progress sync 负责，插件不做冲突弹窗。]]), root)
     else
         local book_type = kbsettings.getBookSourceType()
         local reason
@@ -838,8 +926,34 @@ function KavitaBooks:showKosyncHelp(on_back)
         end
         text = reason .. "\n\n" .. _("阅读进度保存在本机，补全进度源配置后即可继续同步；可在设置 → 书源与进度源 中修改。")
     end
+    -- FR-26 ②：界面明确显示解析后的实际进度目标（不只显示源类型名称）
+    text = T(_("当前进度同步目标：%1"), kbsettings.getProgressTargetDescription()) .. "\n\n" .. text
     UIManager:show(TextViewer:new{
         title = _("阅读进度同步（kosync）"),
+        text = text,
+        close_callback = function()
+            if on_back then on_back() end
+        end,
+    })
+end
+
+-- FR-26 ⑤：通用协议地址模板与认证差异说明（仅填表辅助；不新增硬编码书源类型，不改动数据模型）。
+-- 全部使用示例 host，不含真实地址 / 凭据。
+function KavitaBooks:showSourceProtocolHelp(on_back)
+    local text = _([[
+通用 OPDS 根地址模板（host 为示例主机名，按你的服务器替换）：
+
+- Grimmory：http://host:3012/api/v1/opds（Basic 认证账号）
+- Komga：http://host:2560/opds/v1.2/catalog
+- Calibre-Web：http://host:8080/opds
+- Calibre Content Server：开启 HTTP 登录时使用 Digest 认证，本客户端只支持 Basic；请改用 Basic 认证，或在服务端关闭登录后匿名访问。
+
+标准 kosync base 模板：http://host:3012/api/koreader（与 KOReader 自带 Progress sync 同协议）。
+
+说明：Grimmory / Calibre-Web / Komga 等都走通用 OPDS + 标准 kosync 路线，插件不为它们新增独立书源类型。
+]])
+    UIManager:show(TextViewer:new{
+        title = _("地址模板与认证差异"),
         text = text,
         close_callback = function()
             if on_back then on_back() end
@@ -997,6 +1111,8 @@ end
 -- 插件检查更新 / 自更新（只替换插件自身文件，不修改 KOReader 内核与用户数据）
 function KavitaBooks:showUpdateResultDialog(res, on_back)
     local manifest = res.manifest
+    -- 展示/跳过标识：优先 version_name（Nightly 形如 0.1.0-nightly.20261219），旧清单回退 version
+    local display = kbupdate.displayName(manifest)
     local notes = manifest.notes ~= "" and manifest.notes or _("（无更新说明）")
     local note_chars = util.splitToChars(notes)
     if #note_chars > 220 then
@@ -1005,7 +1121,7 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
     local date_text = manifest.published_at ~= "" and manifest.published_at:gsub("T", " "):sub(1, 16) or ""
     local date_line = date_text ~= "" and T(_("发布时间：%1"), date_text) or ""
     local text = T(_("发现新版本 v%1（当前 v%2）\n\n%3\n更新包：%4 个文件，约 %5\n\n更新内容：\n%6\n\n更新完成后需要重启 KOReader 生效；设置与已下载书籍不受影响。"),
-        manifest.version, PLUGIN_VERSION, date_line, #manifest.files,
+        display, PLUGIN_VERSION, date_line, #manifest.files,
         kbpages.humanSize(manifest.total_size), notes)
     local dlg
     dlg = ConfirmBox:new{
@@ -1020,8 +1136,9 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
             end)
         end,
         cancel_callback = function()
-            -- 记录「稍后」的版本，自动检查不再对同一版本反复弹窗；手动检查仍会提示
-            kbsettings.setUpdateSkippedVersion(manifest.version)
+            -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
+            -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
+            kbsettings.setUpdateSkippedVersion(display)
             if on_back then UIManager:nextTick(on_back) end
         end,
     }
@@ -1061,9 +1178,17 @@ function KavitaBooks:showUpdateDialog(on_back)
         end
         kbsettings.setUpdateLastCheck(os.time())
         if not res.newer then
+            -- 切回稳定版但当前 Nightly 的 version_code 更高：不降级，提示等下一个稳定版自动切回
+            local text
+            if kbsettings.getUpdateChannel() ~= kbupdate.CHANNEL_NIGHTLY
+                and tostring(PLUGIN_VERSION):find("%-nightly%.") then
+                text = _("当前为 Nightly 版本，版本号高于稳定版；下一个稳定版发布后会自动切换回稳定版。")
+            else
+                text = T(_("已是最新版本（v%1）"), PLUGIN_VERSION)
+            end
             local dlg
             dlg = ConfirmBox:new{
-                text = T(_("已是最新版本（v%1）"), PLUGIN_VERSION),
+                text = text,
                 no_ok_button = true,
                 cancel_text = _("关闭"),
                 cancel_callback = back,
@@ -1097,7 +1222,7 @@ function KavitaBooks:scheduleAutoUpdateCheck()
         end
         kbsettings.setUpdateLastCheck(os.time())
         if not res.newer then return end
-        if kbsettings.getUpdateSkippedVersion() == res.manifest.version then return end
+        if kbsettings.getUpdateSkippedVersion() == kbupdate.displayName(res.manifest) then return end
         self:showUpdateResultDialog(res, nil)
     end)
 end
@@ -1105,8 +1230,9 @@ end
 function KavitaBooks:runUpdate(res, on_back)
     if not res or not res.manifest then return end
     local manifest = res.manifest
+    local display = kbupdate.displayName(manifest)
     local total = manifest.total_size
-    local toast = kbpages.showProgressToast(T(_("正在更新 v%1"), manifest.version), total, _("准备更新…"))
+    local toast = kbpages.showProgressToast(T(_("正在更新 v%1"), display), total, _("准备更新…"))
     local started = socket.gettime()
     local last_ui = -1
     local dumped = false
@@ -1155,14 +1281,14 @@ function KavitaBooks:runUpdate(res, on_back)
         if on_back then UIManager:scheduleIn(3.2, function() on_back() end) end
         return
     end
-    logger.info("KavitaBooks: plugin updated", manifest.version)
+    logger.info("KavitaBooks: plugin updated", display)
     UIManager:nextTick(function()
         local rok = pcall(function()
             if UIManager.askForRestart then
-                UIManager:askForRestart(T(_("已更新到 v%1，重启 KOReader 后生效。"), manifest.version))
+                UIManager:askForRestart(T(_("已更新到 v%1，重启 KOReader 后生效。"), display))
             else
                 UIManager:show(ConfirmBox:new{
-                    text = T(_("已更新到 v%1，请手动重启 KOReader 生效。"), manifest.version),
+                    text = T(_("已更新到 v%1，请手动重启 KOReader 生效。"), display),
                     no_ok_button = true,
                     cancel_text = _("关闭"),
                 })
@@ -1170,7 +1296,7 @@ function KavitaBooks:runUpdate(res, on_back)
         end)
         if not rok then
             UIManager:show(ConfirmBox:new{
-                text = T(_("已更新到 v%1，请手动重启 KOReader 生效。"), manifest.version),
+                text = T(_("已更新到 v%1，请手动重启 KOReader 生效。"), display),
                 no_ok_button = true,
                 cancel_text = _("关闭"),
             })
@@ -1192,6 +1318,14 @@ function KavitaBooks:showSettingsDialog(on_saved)
         close_hub()
         if on_saved then UIManager:nextTick(on_saved) end
     end
+    -- 切换更新通道：写设置 → 清节流/跳过记录（新通道尽快检查、可重新提示）→ 立即检查更新一次
+    local function switch_update_channel(target)
+        kbsettings.setUpdateChannel(target)
+        kbsettings.setUpdateLastCheck(0)
+        kbsettings.setUpdateSkippedVersion("")
+        close_hub()
+        self:showUpdateDialog(function() self:showSettingsDialog(on_saved) end)
+    end
     local enabled = kbsettings.getApiEnhanced()
     local stats = kbpages.downloadStats()
     local buttons = {
@@ -1210,6 +1344,16 @@ function KavitaBooks:showSettingsDialog(on_saved)
                 callback = function()
                     close_hub()
                     self:showDownloadDirDialog(function() self:showSettingsDialog(on_saved) end)
+                end,
+            },
+        },
+        {
+            {
+                text = T(_("云同步目录 / 云端导入：%1…"),
+                    kbsettings.isCloudSyncConfigured() and _("已配置") or _("未配置")),
+                callback = function()
+                    close_hub()
+                    self:showCloudSyncDialog(function() self:showSettingsDialog(on_saved) end)
                 end,
             },
         },
@@ -1304,6 +1448,36 @@ function KavitaBooks:showSettingsDialog(on_saved)
             },
         },
     }
+    -- 更新通道（仅公开构建支持 Nightly；内部构建 supportsNightly()=false 不显示）：
+    -- 插在「检查更新」与「自动检查更新」之间（原第 8 项之前）
+    if kbupdate.supportsNightly() then
+        local channel_label = kbsettings.getUpdateChannel() == kbupdate.CHANNEL_NIGHTLY
+            and _("Nightly（尝鲜）") or _("稳定版")
+        table.insert(buttons, 8, {
+            {
+                text = T(_("更新通道：%1"), channel_label),
+                callback = function()
+                    if kbsettings.getUpdateChannel() == kbupdate.CHANNEL_NIGHTLY then
+                        -- 切回稳定版：不降级；若当前 Nightly code 更高，showUpdateDialog 会提示等下一个稳定版
+                        UIManager:nextTick(function() switch_update_channel(kbupdate.CHANNEL_STABLE) end)
+                    else
+                        local dlg
+                        dlg = ConfirmBox:new{
+                            text = _("Nightly 尝鲜版跟随 main 分支自动构建，可能不稳定或包含未完成改动；可随时切回稳定版。\n\n切换到 Nightly 尝鲜通道？"),
+                            ok_text = _("切换"),
+                            cancel_text = _("取消"),
+                            ok_callback = function()
+                                UIManager:nextTick(function() switch_update_channel(kbupdate.CHANNEL_NIGHTLY) end)
+                            end,
+                            cancel_callback = function() end,
+                        }
+                        self._dev_update_dialog = dlg
+                        UIManager:show(dlg)
+                    end
+                end,
+            },
+        })
+    end
     if kbsettings.getBookSourceType() == "kavita" then
         -- Kavita 专属增强只出现在 Kavita 预设（D-25）
         table.insert(buttons, 5, {

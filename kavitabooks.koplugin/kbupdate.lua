@@ -30,6 +30,14 @@ local kbupdate = {}
 
 kbupdate.DEFAULT_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-plugin/koreader/latest.json"
 
+-- 更新通道（Nightly 尝鲜）：
+-- 稳定清单 <base>/koreader/latest.json；Nightly 清单 <base>/koreader-nightly/latest.json（与稳定目录互不覆盖）。
+-- 内部仓库留空（不提供 Nightly，设置页不显示通道开关，请求 nightly 一律回退稳定清单）；
+-- 公开仓库快照填 Pages 的 koreader-nightly/latest.json。
+kbupdate.CHANNEL_STABLE = "stable"
+kbupdate.CHANNEL_NIGHTLY = "nightly"
+kbupdate.NIGHTLY_MANIFEST_URL = "https://imyounge.github.io/inkstack-koreader-plugin/koreader-nightly/latest.json"
+
 local MAX_MANIFEST_BYTES = 512 * 1024
 local MAX_FILES = 100
 local MAX_SINGLE_FILE_BYTES = 2 * 1024 * 1024
@@ -144,10 +152,41 @@ function kbupdate.cleanup(plugin_dir)
     end
 end
 
+-- 是否提供 Nightly 尝鲜通道（仅公开构建的 NIGHTLY_MANIFEST_URL 非空时为真）
+function kbupdate.supportsNightly()
+    return type(kbupdate.NIGHTLY_MANIFEST_URL) == "string" and kbupdate.NIGHTLY_MANIFEST_URL ~= ""
+end
+
+-- 规范化通道：仅当支持 Nightly 且传入 nightly 时生效，其余一律稳回退稳定版
+function kbupdate.normalizeChannel(channel)
+    if channel == kbupdate.CHANNEL_NIGHTLY and kbupdate.supportsNightly() then
+        return kbupdate.CHANNEL_NIGHTLY
+    end
+    return kbupdate.CHANNEL_STABLE
+end
+
+-- 按通道取清单 URL（nightly 不可用时回退稳定清单）
+function kbupdate.manifestUrlFor(channel)
+    if kbupdate.normalizeChannel(channel) == kbupdate.CHANNEL_NIGHTLY then
+        return kbupdate.NIGHTLY_MANIFEST_URL
+    end
+    return kbupdate.DEFAULT_MANIFEST_URL
+end
+
+-- 当前应使用的清单 URL：手动覆盖 update_url 优先 > 所选通道
 function kbupdate.manifestUrl()
     local configured = trim(kbsettings.getUpdateUrl())
     if configured ~= "" then return configured end
-    return kbupdate.DEFAULT_MANIFEST_URL
+    return kbupdate.manifestUrlFor(kbsettings.getUpdateChannel())
+end
+
+-- 展示/跳过标识：优先 version_name（Nightly 形如 0.1.0-nightly.20261219），旧清单回退 version
+function kbupdate.displayName(manifest)
+    if type(manifest) ~= "table" then return "" end
+    if type(manifest.version_name) == "string" and manifest.version_name ~= "" then
+        return manifest.version_name
+    end
+    return manifest.version or ""
 end
 
 local function valid_files_base(base)
@@ -240,6 +279,25 @@ local function validate_manifest(data)
         end
         version_code = data.version_code
     end
+    -- 可选展示名 version_name（Nightly：如 0.1.0-nightly.20261219）；缺失时展示/跳过回退 version
+    local version_name
+    if data.version_name ~= nil then
+        if type(data.version_name) ~= "string" then
+            return nil, _("更新清单版本名称无效")
+        end
+        version_name = trim(data.version_name)
+        if version_name == "" or #version_name > 80 or version_name:find("[%c%s]") then
+            return nil, _("更新清单版本名称无效")
+        end
+    end
+    -- 可选信息字段 channel（"stable" / "nightly"）：仅用于诊断/测试，不参与比较；类型不符直接拒绝
+    local channel
+    if data.channel ~= nil then
+        if type(data.channel) ~= "string" then
+            return nil, _("更新清单通道无效")
+        end
+        channel = data.channel
+    end
     if not valid_files_base(data.files_base) then
         return nil, _("更新清单文件目录无效")
     end
@@ -289,6 +347,8 @@ local function validate_manifest(data)
         schema = 1,
         version = data.version,
         version_code = version_code,
+        version_name = version_name,
+        channel = channel,
         notes = notes,
         published_at = data.published_at or "",
         files_base = data.files_base or "files",

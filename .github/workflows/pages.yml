@@ -1,0 +1,243 @@
+name: Pages (stable + nightly)
+
+# KOReader 插件整站 Pages 部署（Actions 统一）：
+# - push main / 每日 02:00 Asia/Shanghai（UTC 18:00）+ 手动 workflow_dispatch；
+# - 稳定部分 = 已提交的 docs/（含 docs/koreader/ 稳定产物，原样上站）；
+# - Nightly 部分 = 每次现场在临时副本注入 PLUGIN_VERSION=<base>-nightly.<YYYYMMDD> 与
+#   时间制 PLUGIN_VERSION_CODE 后由 scripts/release_koreader.py 生成到 pages/koreader-nightly/（不提交进 git）；
+# - 滚动 pre-release tag `nightly`（--prerelease，不传 --latest；非 v* 不触发 release.yml）。
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.ver.outputs.version_name }}
+      version_code: ${{ steps.ver.outputs.version_code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Compute nightly version (time-based code + monotonic guard)
+        id: ver
+        env:
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/kb-nightly"
+          mkdir -p "$RUNNER_TEMP/kb-nightly"
+          cp -R kavitabooks.koplugin "$RUNNER_TEMP/kb-nightly/kavitabooks.koplugin"
+          # 显示名：<基版本>-nightly.<YYYYMMDD>（Asia/Shanghai 构建日期，不追加 shortsha）；
+          # 清单 `version` 仍为三段基版本，Nightly 后缀只进 PLUGIN_VERSION / version_name。
+          # versionCode：HEAD 提交分钟数 floor((commitUTC - 2026-01-01T00:00:00Z)/60)，
+          # 单调守卫 = max(候选, max(当前 PLUGIN_VERSION_CODE, 线上稳定/ Nightly 清单 code) + 1)。
+          python3 - <<'PY'
+          import datetime
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import urllib.request
+
+          src_main = pathlib.Path("kavitabooks.koplugin/main.lua")
+          tmp_main = pathlib.Path(os.environ["RUNNER_TEMP"]) / "kb-nightly" / "kavitabooks.koplugin" / "main.lua"
+          text = tmp_main.read_text(encoding="utf-8")
+          m = re.search(r'^local PLUGIN_VERSION = "([^"]+)"', text, re.MULTILINE)
+          if not m:
+              raise SystemExit("PLUGIN_VERSION not found in kavitabooks.koplugin/main.lua")
+          base = m.group(1)
+          if not re.fullmatch(r"\d+\.\d+\.\d+", base):
+              raise SystemExit(f"Nightly base PLUGIN_VERSION must be x.y.z, got: {base}")
+          cm = re.search(r"^local PLUGIN_VERSION_CODE = (\d+)", text, re.MULTILINE)
+          current_code = int(cm.group(1)) if cm else 0
+
+          head_sha = os.environ["HEAD_SHA"]
+          commit_time = int(subprocess.check_output(["git", "show", "-s", "--format=%ct", head_sha]).decode().strip())
+          cst = datetime.timezone(datetime.timedelta(hours=8))
+          date_tag = datetime.datetime.now(cst).strftime("%Y%m%d")
+          version_name = f"{base}-nightly.{date_tag}"
+
+          owner, name = os.environ["REPO"].split("/", 1)
+          base_url = f"https://{owner}.github.io/{name}"
+
+          def fetch_code(url):
+              try:
+                  req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+                  with urllib.request.urlopen(req, timeout=10) as resp:
+                      return int(json.loads(resp.read().decode("utf-8")).get("version_code", 0))
+              except Exception as exc:
+                  print(f"warning: cannot read {url}: {exc}")
+                  return 0
+
+          published = max(fetch_code(f"{base_url}/koreader/latest.json"), fetch_code(f"{base_url}/koreader-nightly/latest.json"))
+          minute_code = commit_time // 60 - 1767225600 // 60
+          code = max(minute_code, max(current_code, published) + 1)
+          if code <= published:
+              raise SystemExit(f"version_code guard failed: {code} <= publishedMax {published}")
+
+          text = re.sub(r'^local PLUGIN_VERSION = "[^"]+"', f'local PLUGIN_VERSION = "{version_name}"', text, count=1, flags=re.MULTILINE)
+          text = re.sub(r"^local PLUGIN_VERSION_CODE = \d+", f"local PLUGIN_VERSION_CODE = {code}", text, count=1, flags=re.MULTILINE)
+          tmp_main.write_text(text, encoding="utf-8")
+
+          notes = (
+              f"Nightly build {version_name} (version_code {code}) · main@{head_sha[:7]}\n\n"
+              "自动构建的尝鲜版本，跟随 main 分支，可能不稳定或包含未完成改动；"
+              "可在插件设置 → 检查更新 中切换更新通道随时切回稳定版。\n"
+          )
+          pathlib.Path(os.environ["RUNNER_TEMP"], "kb-nightly", "notes.txt").write_text(notes, encoding="utf-8")
+          print(f"nightly version_name={version_name} version_code={code} (minute={minute_code}, publishedMax={published}, commit={head_sha})")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version_name={version_name}\n")
+              out.write(f"version_code={code}\n")
+          PY
+
+      - name: Build Pages site (stable docs + nightly artifacts)
+        env:
+          VERSION_NAME: ${{ steps.ver.outputs.version_name }}
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          rm -rf pages nightly-dist
+          mkdir -p pages nightly-dist
+          cp -R docs/. pages/
+
+          # 稳定部分来自仓库已提交的 docs/koreader/（原样上站，不改写）
+          test -f pages/koreader/latest.json
+          test -f pages/koreader/kavitabooks-koreader-plugin.zip
+          # 稳定清单完整性：version 为三段、files_base 指向已提交目录
+          python3 - <<'PY'
+          import json
+          import pathlib
+          import re
+          m = json.loads(pathlib.Path("pages/koreader/latest.json").read_text(encoding="utf-8"))
+          if not re.fullmatch(r"\d+\.\d+\.\d+", str(m.get("version", ""))):
+              raise SystemExit(f"stable manifest version invalid: {m.get('version')}")
+          files_base = str(m.get("files_base", ""))
+          if not files_base or not (pathlib.Path("pages/koreader") / files_base).is_dir():
+              raise SystemExit(f"stable manifest files_base missing in docs/koreader: {files_base}")
+          print("stable manifest:", m.get("version"), m.get("version_code"), files_base)
+          PY
+
+          # Nightly 在临时副本生成（不改工作区、不提交进 git）
+          NOTES="$(cat "$RUNNER_TEMP/kb-nightly/notes.txt")"
+          python3 "$RUNNER_TEMP/kb-nightly/kavitabooks.koplugin/scripts/release_koreader.py" \
+            --out-dir pages/koreader-nightly \
+            --notes "$NOTES"
+
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+
+          out = pathlib.Path("pages/koreader-nightly")
+          m = json.loads((out / "latest.json").read_text(encoding="utf-8"))
+          version_name = os.environ["VERSION_NAME"]
+          version_code = int(os.environ["VERSION_CODE"])
+          assert re.fullmatch(r"\d+\.\d+\.\d+", m["version"]), f"version must stay 3-part: {m['version']}"
+          assert m["version_name"] == version_name, (m.get("version_name"), version_name)
+          assert m["channel"] == "nightly", m.get("channel")
+          assert m["version_code"] == version_code, (m.get("version_code"), version_code)
+          assert m["files_base"] == f"files/{version_name}", m["files_base"]
+          assert m["files"], "nightly manifest has no files"
+          for f in m["files"]:
+              p = out / m["files_base"] / f["path"]
+              data = p.read_bytes()
+              assert len(data) == f["size"], f"size mismatch: {f['path']}"
+              assert hashlib.sha256(data).hexdigest() == f["sha256"], f"sha256 mismatch: {f['path']}"
+          z = (out / "kavitabooks-koreader-plugin.zip").read_bytes()
+          assert len(z) == m["zip_size"]
+          assert hashlib.sha256(z).hexdigest() == m["zip_sha256"]
+          print("nightly manifest:", m["version"], m.get("version_name"), m.get("version_code"), m["files_base"], len(m["files"]), "files")
+          PY
+
+          cp pages/koreader-nightly/latest.json nightly-dist/koreader-nightly-latest.json
+          cp pages/koreader-nightly/kavitabooks-koreader-plugin.zip nightly-dist/kavitabooks-koreader-plugin.zip
+          cp "$RUNNER_TEMP/kb-nightly/notes.txt" nightly-dist/nightly-notes.md
+          find pages -maxdepth 3 -type f | sort | head -30
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+      - name: Upload nightly dist artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-dist
+          path: nightly-dist
+          retention-days: 7
+
+  publish-nightly-release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download nightly dist artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: nightly-dist
+          path: nightly-dist
+
+      - name: Publish rolling pre-release (tag nightly) and move rolling tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ needs.build.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          # 滚动 pre-release：--prerelease 且不传 --latest；tag `nightly` 非 v* 不触发 release.yml。
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release edit nightly --title "墨栈 InkStack KOReader Nightly" --notes-file nightly-dist/nightly-notes.md --prerelease
+            gh release upload nightly nightly-dist/kavitabooks-koreader-plugin.zip nightly-dist/koreader-nightly-latest.json --clobber
+          else
+            gh release create nightly nightly-dist/kavitabooks-koreader-plugin.zip nightly-dist/koreader-nightly-latest.json --target "$GITHUB_SHA" --title "墨栈 InkStack KOReader Nightly" --notes-file nightly-dist/nightly-notes.md --prerelease
+          fi
+          git tag -f nightly "$GITHUB_SHA"
+          git push -f origin refs/tags/nightly
+
+  deploy-pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

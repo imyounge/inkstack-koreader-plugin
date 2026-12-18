@@ -16,6 +16,7 @@ local i18n = require("kbi18n")
 local _ = i18n._
 local T = i18n.T
 local dkjson = require("dkjson")
+local url = require("socket.url")
 
 local kbwebdav = require("kbwebdav")
 local kbsettings = require("kbsettings")
@@ -231,6 +232,67 @@ function kbwebdavsync.mergeRecords(local_rec, remote_rec)
     if local_rec.updated_at > remote_rec.updated_at then return local_rec, "local" end
     if same_content(local_rec, remote_rec) then return remote_rec, "equal_same" end
     return remote_rec, "equal_no_retry"
+end
+
+-- FR-26 ③：端点标识 = 规范化根 URL（scheme/host/port/path 归一），不含用户名/密码。
+-- 纯函数，便于单测；空输入返回空串。
+function kbwebdavsync.endpointId(root_url)
+    if type(root_url) ~= "string" then return "" end
+    local s = trim(root_url)
+    if s == "" then return "" end
+    local p = url.parse(s)
+    if not p or not p.host then return "" end
+    local scheme = (p.scheme or ""):lower()
+    local host = (p.host or ""):lower()
+    local port = p.port or ""
+    local path = (p.path or ""):gsub("/+$", "")
+    local out = scheme .. "://" .. host
+    if port ~= "" then out = out .. ":" .. tostring(port) end
+    out = out .. path
+    return out
+end
+
+-- 当前 WebDAV 进度端点（书源 WebDAV 根；不含凭据）
+function kbwebdavsync.currentEndpoint()
+    return kbwebdavsync.endpointId(kbsettings.getWebdavUrl())
+end
+
+-- FR-26 ③：冲突判定纯函数。
+-- 返回 { decision = "none" | "same" | "local_newer" | "remote_newer" | "choose" | "equal_no_retry",
+--        reason = ..., record = ... }
+-- 规则：缺记录 / 内容相同 → 无需处理；时间戳可明确分出新旧 → 取新者；
+-- 时间戳相等且内容不同：仅当本地 meta 记录的端点与当前端点不同（含旧数据 endpoint 为空）时
+-- 才需要用户选择；同一端点下维持既有 equal_no_retry 行为（不重试、不覆盖）。
+function kbwebdavsync.needsConflictChoice(local_meta, local_rec, remote_rec, current_endpoint)
+    if not local_rec or not remote_rec then return { decision = "none", reason = "missing" } end
+    if same_content(local_rec, remote_rec) then return { decision = "same", reason = "content_same" } end
+    local lt = tonumber(local_rec.updated_at) or 0
+    local rt = tonumber(remote_rec.updated_at) or 0
+    if rt > lt then return { decision = "remote_newer", record = remote_rec, reason = "remote_newer" } end
+    if lt > rt then return { decision = "local_newer", record = local_rec, reason = "local_newer" } end
+    local prev = (type(local_meta) == "table" and local_meta.endpoint) or ""
+    if current_endpoint and prev ~= current_endpoint then
+        return { decision = "choose", reason = "endpoint_changed_equal_ts" }
+    end
+    return { decision = "equal_no_retry", reason = "same_endpoint_equal_ts" }
+end
+
+-- 「使用本机」胜出时：把本地记录时间戳抬到安全的新值（两端最大时间戳 + 1），再强制推送。
+function kbwebdavsync.conflictLocalWinnerRecord(local_rec, remote_rec)
+    local copy = copy_progress_fields(local_rec)
+    if not copy then return nil end
+    local lt = tonumber(local_rec.updated_at) or 0
+    local rt = tonumber(remote_rec and remote_rec.updated_at) or 0
+    copy.updated_at = math.max(lt, rt) + 1
+    copy.device = local_rec.device or "KOReader"
+    copy.device_id = local_rec.device_id or kbwebdavsync.getDeviceId()
+    return copy
+end
+
+-- 供调用方按当前端点评估一次（封装 needsConflictChoice + currentEndpoint）
+function kbwebdavsync.evaluateConflict(local_meta, local_rec, remote_rec)
+    return kbwebdavsync.needsConflictChoice(local_meta, local_rec, remote_rec,
+        kbwebdavsync.currentEndpoint())
 end
 
 local function headers_etag(headers)
@@ -474,12 +536,13 @@ function kbwebdavsync.getLocalMeta(docHash)
         percentage = tonumber(e.percentage) or 0,
         updated_at = tonumber(e.updated_at) or 0,
         synced_updated_at = tonumber(e.synced_updated_at) or 0,
+        endpoint = type(e.endpoint) == "string" and e.endpoint or "",
         device = "KOReader",
         device_id = kbwebdavsync.getDeviceId(),
     }
 end
 
-function kbwebdavsync.setLocalMeta(rec, synced_updated_at)
+function kbwebdavsync.setLocalMeta(rec, synced_updated_at, endpoint)
     if type(rec) ~= "table" or not is_valid_doc_hash(tostring(rec.document or ""):lower()) then return end
     local docHash = tostring(rec.document):lower()
     local m = read_meta_table()
@@ -492,11 +555,16 @@ function kbwebdavsync.setLocalMeta(rec, synced_updated_at)
             synced = tonumber(prev.synced_updated_at) or 0
         end
     end
+    -- endpoint：显式传入优先；其次记录自带；再其次保留既有值（本地进度本身不携带端点）。
+    local ep = endpoint
+        or (type(rec) == "table" and rec.endpoint)
+        or prev.endpoint or ""
     m[docHash] = {
         progress = tostring(rec.progress or ""),
         percentage = kbwebdavsync.roundPercent(rec.percentage) or 0,
         updated_at = math.floor(tonumber(rec.updated_at) or 0),
         synced_updated_at = math.floor(tonumber(synced) or 0),
+        endpoint = ep,
     }
     -- 清理过旧条目，避免设置文件无限增长
     local count = 0
@@ -518,6 +586,16 @@ function kbwebdavsync.markSynced(docHash, updated_at)
     local e = m[docHash]
     if type(e) ~= "table" then return end
     e.synced_updated_at = math.floor(tonumber(updated_at) or tonumber(e.updated_at) or 0)
+    m[docHash] = e
+    write_meta_table(m)
+end
+
+-- 记录「最后同步端点」（规范化根 URL，不含凭据）；仅写本机 meta，不写远端 v1 记录。
+function kbwebdavsync.setMetaEndpoint(docHash, endpoint)
+    docHash = tostring(docHash or ""):lower()
+    local m = read_meta_table()
+    local e = type(m[docHash]) == "table" and m[docHash] or {}
+    e.endpoint = type(endpoint) == "string" and endpoint or ""
     m[docHash] = e
     write_meta_table(m)
 end
@@ -734,6 +812,56 @@ function kbwebdavsync.applyToReader(ui, rec, opts)
     return applied
 end
 
+-- FR-26 ④：冲突选择落地。choice = "local" | "remote"。
+-- "local"：把本地时间戳抬到安全新值后强制推送；"remote"：采纳远端到本机 meta 并应用到阅读器。
+-- 远端 v1 JSON 字段不变；endpoint 只写本机 meta。
+function kbwebdavsync.applyConflictChoice(choice, docHash, local_rec, remote_rec, ui)
+    local ep = kbwebdavsync.currentEndpoint()
+    if choice == "local" then
+        local winner = kbwebdavsync.conflictLocalWinnerRecord(local_rec, remote_rec)
+        if not winner then return nil, "build_record_failed" end
+        local result, err, code = kbwebdavsync.pushProgress(winner, {})
+        if result and (result.status == "ok" or result.status == "already_synced") then
+            kbwebdavsync.setLocalMeta(winner, winner.updated_at, ep)
+            kbwebdavsync.markSynced(docHash, winner.updated_at)
+            kbwebdavsync.setMetaEndpoint(docHash, ep)
+        end
+        return result, err, code
+    elseif choice == "remote" then
+        local rec = remote_rec
+        kbwebdavsync.setLocalMeta(rec, rec.updated_at, ep)
+        kbwebdavsync.setMetaEndpoint(docHash, ep)
+        if ui then kbwebdavsync.applyToReader(ui, rec, { silent = false }) end
+        return { status = "adopted_remote", record = rec }
+    end
+    return nil, "bad_choice"
+end
+
+-- 冲突弹窗：使用本机 / 使用远端。UI 不可用（无头/异常）时安全默认不覆盖，冲突保持待决。
+-- cb(choice_or_nil, reason)：choice ∈ "local" / "remote" / nil；nil 表示未决。
+function kbwebdavsync.promptConflictChoice(docHash, local_rec, remote_rec, ui, cb)
+    local ok_u, UIManager = pcall(require, "ui/uimanager")
+    if not ok_u or not UIManager then
+        logger.info("KavitaBooks: progress conflict pending (no UI)", tostring(docHash):sub(1, 8))
+        if cb then cb(nil, "no_ui") end
+        return
+    end
+    local ButtonDialog = require("ui/widget/buttondialog")
+    local dialog
+    local function finish(choice)
+        UIManager:close(dialog)
+        if cb then cb(choice) end
+    end
+    dialog = ButtonDialog:new{
+        title = _("阅读进度冲突"),
+        buttons = {
+            { { text = _("使用本机"), callback = function() finish("local") end } },
+            { { text = _("使用远端"), callback = function() finish("remote") end } },
+        },
+    }
+    UIManager:show(dialog)
+end
+
 local function schedule_push(plugin, delay)
     local UIManager = get_ui_modules()
     if not UIManager then return end
@@ -802,7 +930,8 @@ function kbwebdavsync.pullOnOpen(plugin)
     end
     if res.status == "remote_newer" or res.status == "remote_only" then
         local rec = res.remote or res.record
-        kbwebdavsync.setLocalMeta(rec, rec.updated_at)
+        kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+        kbwebdavsync.setMetaEndpoint(docHash, kbwebdavsync.currentEndpoint())
         if runtime.state and runtime.state.doc_hash == docHash then
             runtime.state.baseline = { progress = rec.progress, percentage = rec.percentage }
         end
@@ -811,7 +940,7 @@ function kbwebdavsync.pullOnOpen(plugin)
         return res
     elseif res.status == "local_newer" then
         -- 本地较新：保持本地位置，排队推送
-        kbwebdavsync.setLocalMeta(local_rec)
+        kbwebdavsync.setLocalMeta(local_rec, nil, kbwebdavsync.currentEndpoint())
         if runtime.state and runtime.state.doc_hash == docHash then
             runtime.state.baseline = { progress = snap.progress, percentage = snap.percentage }
         end
@@ -820,13 +949,26 @@ function kbwebdavsync.pullOnOpen(plugin)
         return res
     elseif res.status == "equal_same" then
         local rec = res.remote or local_rec
-        kbwebdavsync.setLocalMeta(rec, rec.updated_at)
+        kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+        kbwebdavsync.setMetaEndpoint(docHash, kbwebdavsync.currentEndpoint())
         if runtime.state and runtime.state.doc_hash == docHash then
             runtime.state.baseline = { progress = snap.progress, percentage = snap.percentage }
         end
         return res
     elseif res.status == "equal_no_retry" then
-        -- 时间戳相同但内容不一致：不重试、不覆盖，维持本地
+        -- 时间戳相同但内容不一致：先判定端点是否切换；切换且无法判定新旧时弹窗让用户选择，
+        -- 不得静默覆盖/丢弃；同一端点或 UI 不可用时维持本地、冲突待决。
+        local remote = res.remote or res.record
+        local decision = kbwebdavsync.evaluateConflict(meta, local_rec, remote)
+        if decision.decision == "choose" then
+            kbwebdavsync.promptConflictChoice(docHash, local_rec, remote, ui, function(choice)
+                if choice == "local" then
+                    kbwebdavsync.applyConflictChoice("local", docHash, local_rec, remote, ui)
+                elseif choice == "remote" then
+                    kbwebdavsync.applyConflictChoice("remote", docHash, local_rec, remote, ui)
+                end
+            end)
+        end
         if runtime.state and runtime.state.doc_hash == docHash then
             runtime.state.baseline = { progress = snap.progress, percentage = snap.percentage }
         end
@@ -1002,16 +1144,35 @@ function kbwebdavsync.drainQueue(plugin, opts)
         if result then
             if result.status == "ok" or result.status == "already_synced" then
                 kbwebdavsync.markSynced(item.document, item.updated_at)
+                kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
                 if result.status == "ok" then
                     logger.info("KavitaBooks: WebDAV progress pushed", tostring(item.document):sub(1, 8), item.updated_at)
                 end
             elseif result.status == "remote_newer" then
                 local rec = result.record
-                kbwebdavsync.setLocalMeta(rec, rec.updated_at)
+                kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+                kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
                 logger.info("KavitaBooks: WebDAV push adopted newer remote", tostring(item.document):sub(1, 8), rec.updated_at)
             elseif result.status == "equal_no_retry" then
                 local rec = result.record
-                if rec then kbwebdavsync.setLocalMeta(rec, rec.updated_at) end
+                local meta = kbwebdavsync.getLocalMeta(item.document)
+                local decision = kbwebdavsync.evaluateConflict(meta, item, rec)
+                if decision.decision == "choose" then
+                    -- 端点切换后的未决冲突：弹窗选择；UI 不可用则保持待决，不静默采纳远端。
+                    kbwebdavsync.promptConflictChoice(item.document, item, rec,
+                        runtime.state and runtime.state.ui, function(choice)
+                            if choice == "local" then
+                                kbwebdavsync.applyConflictChoice("local", item.document, item, rec,
+                                    runtime.state and runtime.state.ui)
+                            elseif choice == "remote" then
+                                kbwebdavsync.applyConflictChoice("remote", item.document, item, rec,
+                                    runtime.state and runtime.state.ui)
+                            end
+                        end)
+                elseif rec then
+                    kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+                    kbwebdavsync.setMetaEndpoint(item.document, kbwebdavsync.currentEndpoint())
+                end
                 logger.info("KavitaBooks: WebDAV push equal_no_retry", tostring(item.document):sub(1, 8))
             end
         else
@@ -1065,8 +1226,31 @@ function kbwebdavsync.pushCurrent(plugin, opts)
         drop_queued_upto(snap.document, snap.updated_at)
         if result.status == "ok" or result.status == "already_synced" then
             kbwebdavsync.markSynced(snap.document, snap.updated_at)
-        elseif result.status == "remote_newer" or result.status == "equal_no_retry" then
-            if result.record then kbwebdavsync.setLocalMeta(result.record, result.record.updated_at) end
+            kbwebdavsync.setMetaEndpoint(snap.document, kbwebdavsync.currentEndpoint())
+        elseif result.status == "remote_newer" then
+            if result.record then
+                kbwebdavsync.setLocalMeta(result.record, result.record.updated_at, kbwebdavsync.currentEndpoint())
+                kbwebdavsync.setMetaEndpoint(snap.document, kbwebdavsync.currentEndpoint())
+            end
+        elseif result.status == "equal_no_retry" then
+            local rec = result.record
+            local meta = kbwebdavsync.getLocalMeta(snap.document)
+            local decision = kbwebdavsync.evaluateConflict(meta, snap, rec)
+            if decision.decision == "choose" then
+                kbwebdavsync.promptConflictChoice(snap.document, snap, rec,
+                    runtime.state and runtime.state.ui, function(choice)
+                        if choice == "local" then
+                            kbwebdavsync.applyConflictChoice("local", snap.document, snap, rec,
+                                runtime.state and runtime.state.ui)
+                        elseif choice == "remote" then
+                            kbwebdavsync.applyConflictChoice("remote", snap.document, snap, rec,
+                                runtime.state and runtime.state.ui)
+                        end
+                    end)
+            elseif rec then
+                kbwebdavsync.setLocalMeta(rec, rec.updated_at, kbwebdavsync.currentEndpoint())
+                kbwebdavsync.setMetaEndpoint(snap.document, kbwebdavsync.currentEndpoint())
+            end
         end
         return result, nil
     end

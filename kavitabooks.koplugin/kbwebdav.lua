@@ -50,11 +50,42 @@ function kbwebdav.resetClient()
     client = nil
 end
 
-function kbwebdav.getRootUrl()
-    local u = kbsettings.getWebdavUrl()
+-- FR-26：两套根配置 profile。
+--   "books" ：书源 WebDAV（默认，既有书源浏览/下载/进度文件行为 100% 不变）
+--   "cloud" ：本地导入云同步根（独立配置，可复用 WebDAV 书源；由 kbsettings.effectiveCloudSyncConfig 解析）
+local PROFILE_BOOKS = "books"
+local PROFILE_CLOUD = "cloud"
+
+local function optsProfile(opts)
+    if type(opts) == "table" and opts.profile == PROFILE_CLOUD then return PROFILE_CLOUD end
+    return PROFILE_BOOKS
+end
+
+local function rootFor(profile)
+    if profile == PROFILE_CLOUD then
+        return kbsettings.effectiveCloudSyncConfig().url
+    end
+    return kbsettings.getWebdavUrl()
+end
+
+local function credsFor(profile)
+    if profile == PROFILE_CLOUD then
+        local cfg = kbsettings.effectiveCloudSyncConfig()
+        return cfg.username or "", cfg.password or ""
+    end
+    return kbsettings.getWebdavUsername() or "", kbsettings.getWebdavPassword() or ""
+end
+
+function kbwebdav.getRootUrl(profile)
+    local u = rootFor(profile == PROFILE_CLOUD and PROFILE_CLOUD or PROFILE_BOOKS)
     if not u or u == "" then return nil end
     return u
 end
+
+-- 暴露 profile 常量与解析函数（测试 / 其它模块引用）
+kbwebdav.PROFILE_BOOKS = PROFILE_BOOKS
+kbwebdav.PROFILE_CLOUD = PROFILE_CLOUD
+kbwebdav.profileOf = optsProfile
 
 local function schemeOf(parsed)
     return parsed and parsed.scheme and parsed.scheme:lower() or ""
@@ -84,12 +115,13 @@ function kbwebdav.sameOrigin(a_url, b_url)
 end
 
 -- 仅同源附带 Basic；空用户名或空密码组合时按配置决定：空用户名不带 Authorization
-function kbwebdav.authHeaders(target_url)
-    local root = kbwebdav.getRootUrl()
+-- opts.profile："books"（默认书源）/ "cloud"（云同步根）；凭据与同源判定按所选 profile 的根 URL。
+function kbwebdav.authHeaders(target_url, opts)
+    local profile = optsProfile(opts)
+    local root = rootFor(profile)
     if not root or not kbwebdav.sameOrigin(target_url, root) then return {} end
-    local user = kbsettings.getWebdavUsername() or ""
+    local user, password = credsFor(profile)
     if user == "" then return {} end
-    local password = kbsettings.getWebdavPassword() or ""
     local token = mime.b64(user .. ":" .. password)
     return { Authorization = "Basic " .. token }
 end
@@ -135,8 +167,9 @@ local function splitRoot(root)
 end
 
 -- 根据相对根目录的路径（解码后的 a/b/c.ext）构造 URL（逐段 URL 编码）
-function kbwebdav.urlForPath(relpath, is_dir)
-    local root = kbwebdav.getRootUrl()
+function kbwebdav.urlForPath(relpath, is_dir, opts)
+    local profile = optsProfile(opts)
+    local root = rootFor(profile)
     if not root then return nil end
     local origin, root_path = splitRoot(root)
     if not origin then return nil end
@@ -155,18 +188,20 @@ function kbwebdav.urlForPath(relpath, is_dir)
     return target
 end
 
-function kbwebdav.fileUrl(relpath)
-    return kbwebdav.urlForPath(relpath, false)
+function kbwebdav.fileUrl(relpath, opts)
+    return kbwebdav.urlForPath(relpath, false, opts)
 end
 
--- 把服务端 href 归一化成相对于 WebDAV 根的相对路径；不合法/越界返回 nil
-function kbwebdav.relativePathFromHref(href, base_url)
+-- 把服务端 href 归一化成相对于所选 profile 根的相对路径；不合法/越界返回 nil
+function kbwebdav.relativePathFromHref(href, base_url, opts)
+    local profile = optsProfile(opts)
     if type(href) ~= "string" or href == "" then return nil end
-    local abs = url.absolute(base_url or kbwebdav.getRootUrl(), href)
+    local base = base_url or rootFor(profile)
+    local abs = url.absolute(base, href)
     if not abs then return nil end
     local target = url.parse(abs)
     if not target then return nil end
-    local root = kbwebdav.getRootUrl()
+    local root = rootFor(profile)
     local root_parsed = url.parse(root)
     if not root_parsed then return nil end
     if not kbwebdav.sameOrigin(abs, root) then return nil end
@@ -278,7 +313,7 @@ local function perform(opts)
     }
     for k, v in pairs(opts.headers or {}) do headers[k] = v end
     if opts.with_auth ~= false then
-        for k, v in pairs(kbwebdav.authHeaders(target_url)) do headers[k] = v end
+        for k, v in pairs(kbwebdav.authHeaders(target_url, { profile = opts.profile })) do headers[k] = v end
     end
     local body = opts.body
     local source
@@ -324,7 +359,8 @@ local PROPFIND_BODY = [[<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/></d:prop></d:propfind>]]
 
 -- 解析 multistatus XML；返回 entries or nil, err
-function kbwebdav.parseMultistatus(xml_text, request_url)
+function kbwebdav.parseMultistatus(xml_text, request_url, opts)
+    local profile = optsProfile(opts)
     if type(xml_text) ~= "string" or xml_text == "" then
         return nil, _("WebDAV 响应为空")
     end
@@ -340,7 +376,7 @@ function kbwebdav.parseMultistatus(xml_text, request_url)
     if root.name ~= "multistatus" then
         return nil, _("WebDAV 返回的不是 multistatus 响应")
     end
-    local base = request_url or kbwebdav.getRootUrl()
+    local base = request_url or rootFor(profile)
     local out = {}
     for _, resp in ipairs(kbxml.children(root, "response")) do
         local href_node = kbxml.child(resp, "href")
@@ -390,7 +426,7 @@ function kbwebdav.parseMultistatus(xml_text, request_url)
                 end
             end
             if any200 then
-                local relpath = kbwebdav.relativePathFromHref(href, base)
+                local relpath = kbwebdav.relativePathFromHref(href, base, opts)
                 if relpath and relpath ~= "" then
                     local name = relpath:match("([^/]+)$") or relpath
                     out[#out + 1] = {
@@ -403,7 +439,7 @@ function kbwebdav.parseMultistatus(xml_text, request_url)
                         etag = etag,
                         content_type = content_type,
                         displayname = displayname,
-                        url = kbwebdav.fileUrl(relpath),
+                        url = kbwebdav.fileUrl(relpath, opts),
                     }
                 end
             end
@@ -413,9 +449,10 @@ function kbwebdav.parseMultistatus(xml_text, request_url)
 end
 
 -- PROPFIND Depth 1 列目录原始条目（不含根自身）；返回 entries, err, code
-function kbwebdav.propfindPath(relpath, depth)
+function kbwebdav.propfindPath(relpath, depth, opts)
+    local profile = optsProfile(opts)
     relpath = tostring(relpath or ""):gsub("^/+", ""):gsub("/+$", "")
-    local target = kbwebdav.urlForPath(relpath, true)
+    local target = kbwebdav.urlForPath(relpath, true, { profile = profile })
     if not target then return nil, _("WebDAV 根 URL 未配置"), nil end
     local headers = {
         ["Depth"] = tostring(depth or 1),
@@ -430,6 +467,7 @@ function kbwebdav.propfindPath(relpath, depth)
         max_bytes = MAX_XML_BYTES,
         block_timeout = 15,
         total_timeout = 60,
+        profile = profile,
     })
     if err then return nil, err, code end
     if code == 404 then return nil, describe_error(404), code end
@@ -440,21 +478,23 @@ function kbwebdav.propfindPath(relpath, depth)
     if code ~= 207 then
         return nil, _("WebDAV 目录请求失败（HTTP ") .. tostring(code) .. "）", code
     end
-    local entries, perr = kbwebdav.parseMultistatus(body, target)
+    local entries, perr = kbwebdav.parseMultistatus(body, target, { profile = profile })
     if not entries then return nil, perr, code end
     return entries, nil, code, resp_headers
 end
 
 -- PROPFIND Depth 0 取单文件 ETag（部分服务端 GET 响应不带 ETag 时兜底）
-function kbwebdav.getPathEtag(relpath)
-    local entries, err = kbwebdav.propfindPath(relpath, 0)
+function kbwebdav.getPathEtag(relpath, opts)
+    local profile = optsProfile(opts)
+    local entries, err = kbwebdav.propfindPath(relpath, 0, { profile = profile })
     if not entries and err then
         -- propfindPath 对非目录 URL 会补斜杠；对文件改用 Depth 0 无尾斜杠的请求
-        local target = kbwebdav.urlForPath(relpath, false)
+        local target = kbwebdav.urlForPath(relpath, false, { profile = profile })
         if not target then return nil end
         local body, _, code = perform({
             method = "PROPFIND",
             url = target,
+            profile = profile,
             headers = {
                 ["Depth"] = "0",
                 ["Content-Type"] = "application/xml; charset=utf-8",
@@ -464,7 +504,7 @@ function kbwebdav.getPathEtag(relpath)
             max_bytes = MAX_XML_BYTES,
         })
         if code ~= 207 then return nil end
-        local list = kbwebdav.parseMultistatus(body, target)
+        local list = kbwebdav.parseMultistatus(body, target, { profile = profile })
         if list and list[1] and list[1].etag then return list[1].etag end
         return nil
     end
@@ -536,9 +576,10 @@ end
 -- 列目录并过滤为 {dirs=..., files=...}；返回 data, err, code
 -- 只含非隐藏/非系统目录与受支持电子书文件；每个条目带 relpath/name/url/size/mtime
 function kbwebdav.list(relpath, opts)
+    local profile = optsProfile(opts)
     opts = opts or {}
     relpath = tostring(relpath or ""):gsub("^/+", ""):gsub("/+$", "")
-    local entries, err, code = kbwebdav.propfindPath(relpath, 1)
+    local entries, err, code = kbwebdav.propfindPath(relpath, 1, { profile = profile })
     if not entries then return nil, err, code end
     local dirs, files = {}, {}
     local prefix = relpath ~= "" and (relpath .. "/") or ""
@@ -560,7 +601,7 @@ function kbwebdav.list(relpath, opts)
                                 text = name,
                                 title = name,
                                 is_dir = true,
-                                url = kbwebdav.urlForPath(rp, true),
+                                url = kbwebdav.urlForPath(rp, true, { profile = profile }),
                                 mtime = e.mtime,
                                 mtime_raw = e.mtime_raw,
                             }
@@ -583,7 +624,7 @@ function kbwebdav.list(relpath, opts)
                                     etag = e.etag,
                                     content_type = e.content_type,
                                     is_dir = false,
-                                    url = kbwebdav.fileUrl(rp),
+                                    url = kbwebdav.fileUrl(rp, { profile = profile }),
                                 }
                             end
                         end
@@ -601,10 +642,12 @@ end
 -- 下载 book GET（以 sink 流式写文件由 kbdownload 负责；此函数为小文件/进度文件读取）
 function kbwebdav.getPath(relpath, opts)
     opts = opts or {}
-    local target = kbwebdav.urlForPath(relpath, false)
+    local profile = optsProfile(opts)
+    local target = kbwebdav.urlForPath(relpath, false, { profile = profile })
     return perform({
         method = "GET",
         url = target,
+        profile = profile,
         headers = opts.headers,
         max_bytes = opts.max_bytes or DEFAULT_MAX_BYTES,
         block_timeout = opts.block_timeout or 15,
@@ -612,8 +655,9 @@ function kbwebdav.getPath(relpath, opts)
     })
 end
 
-function kbwebdav.putPath(relpath, body, extra_headers)
-    local target = kbwebdav.urlForPath(relpath, false)
+function kbwebdav.putPath(relpath, body, extra_headers, opts)
+    local profile = optsProfile(opts)
+    local target = kbwebdav.urlForPath(relpath, false, { profile = profile })
     local headers = {
         ["Content-Type"] = "application/json; charset=utf-8",
     }
@@ -621,6 +665,7 @@ function kbwebdav.putPath(relpath, body, extra_headers)
     local _, resp_headers, code, err, status = perform({
         method = "PUT",
         url = target,
+        profile = profile,
         headers = headers,
         body = body or "",
         max_bytes = 256 * 1024,
@@ -630,12 +675,14 @@ function kbwebdav.putPath(relpath, body, extra_headers)
     return code, resp_headers, err, status, target
 end
 
-function kbwebdav.mkcol(relpath)
+function kbwebdav.mkcol(relpath, opts)
+    local profile = optsProfile(opts)
     local dir = tostring(relpath or ""):gsub("^/+", ""):gsub("/+$", "")
-    local target = kbwebdav.urlForPath(dir, true)
+    local target = kbwebdav.urlForPath(dir, true, { profile = profile })
     local _, resp_headers, code, err, status = perform({
         method = "MKCOL",
         url = target,
+        profile = profile,
         headers = {},
         max_bytes = 64 * 1024,
         block_timeout = 15,

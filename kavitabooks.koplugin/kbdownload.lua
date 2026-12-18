@@ -8,6 +8,7 @@ local socket = require("socket")
 local socketutil = require("socketutil")
 local util = require("util")
 local logger = require("logger")
+local lfs = require("libs/libkoreader-lfs")
 
 local KBClient = require("kbclient")
 local KBCookieJar = require("kbcookie")
@@ -70,6 +71,59 @@ function kbdownload.is_valid_file(path, ext)
     end
     f:close()
     return ok, why
+end
+
+-- 扫描下载目录内有效书籍的 docHash（partialMD5）→ 路径映射；忽略临时 / 隐藏 / sidecar 文件。
+-- 两层目录（与本机书籍枚举口径一致）；只走本机文件系统，不发起网络请求。
+function kbdownload.scanDirHashes(dir)
+    local map = {}
+    local root = dir or kbsettings.getDownloadDir()
+    if type(root) ~= "string" or root == "" then return map end
+    if lfs.attributes(root, "mode") ~= "directory" then return map end
+    local function consider(path)
+        local ok, valid = pcall(kbdownload.is_valid_file, path)
+        if not ok or not valid then return end
+        local ok_h, hash = pcall(util.partialMD5, path)
+        if ok_h and type(hash) == "string" and hash ~= "" then
+            map[hash:lower()] = path
+        end
+    end
+    local function walk(d, depth)
+        local ok, iter, state = pcall(lfs.dir, d)
+        if not ok then return end
+        for name in iter, state do
+            if name ~= "." and name ~= ".." and name:sub(1, 1) ~= "."
+                and not name:match("%.part$") and not name:match("%.tmp$")
+                and not name:match("%.sdr$") then
+                local full = d .. "/" .. name
+                local attr = lfs.attributes(full)
+                if attr then
+                    if attr.mode == "file" then
+                        consider(full)
+                    elseif attr.mode == "directory" and depth < 1 then
+                        walk(full, depth + 1)
+                    end
+                end
+            end
+        end
+    end
+    walk(root, 0)
+    return map
+end
+
+-- FR-26 docHash 去重：下载完成后若本机已有其它同哈希的有效文件，删除刚下载的重复文件，
+-- 复用既有路径打开/共用进度。返回 kept_path, hash, duplicated(bool)；无法计算哈希时原样返回。
+function kbdownload.dedupeByHash(new_path)
+    local ok, hash = pcall(util.partialMD5, new_path)
+    if not ok or type(hash) ~= "string" or hash == "" then return new_path, nil, false end
+    hash = hash:lower()
+    local map = kbdownload.scanDirHashes()
+    local existing = map[hash]
+    if existing and existing ~= new_path then
+        util.removeFile(new_path)
+        return existing, hash, true
+    end
+    return new_path, hash, false
 end
 
 local function close_file(f)

@@ -24,6 +24,9 @@ local BOOKS_DIR = SYNC_DIR .. "/books"
 local MAX_JSON_BYTES = 64 * 1024
 local BOOK_EXTS = { epub = true, pdf = true, cbz = true }
 
+-- FR-26：云端导入走独立「云同步 profile」，不再依赖当前书源是否为 WebDAV。
+local CLOUD_OPTS = { profile = kbwebdav.PROFILE_CLOUD }
+
 -- 下载中（防重复点击）；仅内存态
 local inflight = {}
 -- 测试钩子：暴露 inflight 表供单测预置下载中状态（运行时不写）
@@ -115,6 +118,7 @@ end
 local function load_metadata(docHash, ext, source_size)
     local rel = BOOKS_DIR .. "/" .. docHash .. ".json"
     local body, _headers, code, err = kbwebdav.getPath(rel, {
+        profile = kbwebdav.PROFILE_CLOUD,
         max_bytes = MAX_JSON_BYTES,
         block_timeout = 15,
         total_timeout = 30,
@@ -144,7 +148,7 @@ end
 -- 404 视为空列表；401/403 与网络/XML 错误返回 err（中文提示由调用方展示）
 function kbcloud.listRemoteBooks(opts)
     opts = opts or {}
-    local entries, err, code, headers = kbwebdav.propfindPath(BOOKS_DIR, 1)
+    local entries, err, code, headers = kbwebdav.propfindPath(BOOKS_DIR, 1, CLOUD_OPTS)
     if not entries then
         if code == 404 then
             return {}, nil, 404, headers
@@ -164,7 +168,7 @@ function kbcloud.listRemoteBooks(opts)
                     ext = ext,
                     filename = e.name,
                     relpath = e.relpath,
-                    url = e.url or kbwebdav.fileUrl(e.relpath),
+                    url = e.url or kbwebdav.fileUrl(e.relpath, CLOUD_OPTS),
                     source_size = e.size,
                     title = meta.title ~= "" and meta.title or hash:sub(1, 8),
                     author = meta.author ~= "" and meta.author or _("未知作者"),
@@ -241,6 +245,15 @@ function kbcloud.findLocalPath(docHash)
     return map[tostring(docHash or ""):lower()]
 end
 
+-- FR-26：本机已有同 docHash 的有效文件时返回其路径（下载前直接复用，不发下载请求）。
+function kbcloud.findLocalValidPath(docHash)
+    local path = kbcloud.findLocalPath(docHash)
+    if not path then return nil end
+    local valid, _why = kbdownload.is_valid_file(path, nil)
+    if valid then return path end
+    return nil
+end
+
 function kbcloud.isDownloading(docHash)
     return inflight[tostring(docHash or ""):lower()] == true
 end
@@ -252,6 +265,12 @@ function kbcloud.downloadBook(plugin, entry, opts)
     local docHash = tostring(entry.doc_hash or ""):lower()
     if docHash == "" then return nil, _("条目缺少文档哈希") end
     if kbcloud.isDownloading(docHash) then return nil, _("正在下载，请稍候") end
+    -- FR-26 docHash 去重：本机已有同哈希有效文件时直接复用，不发下载请求、不新增文件。
+    local existing = kbcloud.findLocalValidPath(docHash)
+    if existing then
+        local filename = existing:match("([^/]+)$") or entry.filename
+        return existing, filename
+    end
     if not entry.url or entry.url == "" then return nil, _("这本书没有可下载的地址") end
     local dir = kbcloud.cloudLocalDir()
 

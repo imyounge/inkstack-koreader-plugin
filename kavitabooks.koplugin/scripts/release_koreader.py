@@ -31,6 +31,8 @@ ZIP_NAME = "kavitabooks-koreader-plugin.zip"
 DEFAULT_OUT_DIR = ROOT / "docs" / "koreader"
 
 DEFAULT_NOTES = "Bug fixes and security hardening."
+DEFAULT_NIGHTLY_NOTES = "Nightly build from the main branch; may be unstable."
+VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)(?:-nightly\.(\d{8}))?$")
 
 
 def read_changelog_notes(version: str) -> str | None:
@@ -96,10 +98,27 @@ def collect_plugin_files() -> list[tuple[str, Path]]:
 
 def read_version() -> str:
     main_lua = (PLUGIN_DIR / "main.lua").read_text(encoding="utf-8")
-    m = re.search(r'^local PLUGIN_VERSION = "([0-9]+\.[0-9]+\.[0-9]+)"', main_lua, re.MULTILINE)
+    m = re.search(r'^local PLUGIN_VERSION = "([^"]+)"', main_lua, re.MULTILINE)
     if not m:
         raise SystemExit("main.lua 中未找到合法的 PLUGIN_VERSION")
-    return m.group(1)
+    version = m.group(1)
+    if not VERSION_RE.match(version):
+        raise SystemExit(
+            f"main.lua 中 PLUGIN_VERSION 不合法：{version}（仅支持 x.y.z 或 x.y.z-nightly.YYYYMMDD）"
+        )
+    return version
+
+
+def parse_version(version: str) -> tuple[str, bool]:
+    """Return (base three-part version, is_nightly).
+
+    Nightly builds carry the suffix in PLUGIN_VERSION / manifest version_name;
+    the manifest `version` field must stay plain x.y.z for all clients.
+    """
+    m = VERSION_RE.match(version)
+    if not m:
+        raise SystemExit(f"非法版本：{version}")
+    return m.group(1), m.group(2) is not None
 
 
 def read_version_code() -> int:
@@ -143,7 +162,11 @@ def build_release(
 ) -> dict:
     # 只重建本次目标版本目录，保留 files/<历史版本>/ 旧资产，避免旧清单/旧 Release
     # 引用的文件被整目录清空后 404；latest.json 与 zip 仍按原样整体重写。
-    files_dir = out_dir / "files" / version
+    # Nightly：version 仍为三段基版本，展示/目录用 version_name（<base>-nightly.<YYYYMMDD>）。
+    base_version, is_nightly = parse_version(version)
+    version_name = version if is_nightly else base_version
+    files_base = f"files/{version_name}"
+    files_dir = out_dir / files_base
     if files_dir.exists():
         shutil.rmtree(files_dir)
     files_dir.mkdir(parents=True, exist_ok=True)
@@ -166,18 +189,24 @@ def build_release(
         "schema": 1,
         "app": "KavitaBooks",
         "name": "Kavita Books (KOReader)",
-        "version": version,
+        "version": base_version,
         "version_code": version_code,
+    }
+    if is_nightly:
+        # 稳定模式输出字段与既有清单完全一致；仅 Nightly 追加展示名与通道标识。
+        manifest["version_name"] = version_name
+        manifest["channel"] = "nightly"
+    manifest.update({
         "min_koreader": "v2020.01",
         "published_at": datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds"),
         "notes": notes,
-        "files_base": f"files/{version}",
+        "files_base": files_base,
         "total_size": total_size,
         "files": files_meta,
         "zip": ZIP_NAME,
         "zip_size": len(zip_bytes),
         "zip_sha256": sha256_bytes(zip_bytes),
-    }
+    })
     (out_dir / "latest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -193,13 +222,19 @@ def main() -> int:
 
     entries = collect_plugin_files()
     version = read_version()
+    base_version, is_nightly = parse_version(version)
     version_code = read_version_code()
-    notes = args.notes if args.notes is not None else (read_changelog_notes(version) or DEFAULT_NOTES)
+    if args.notes is not None:
+        notes = args.notes
+    elif is_nightly:
+        notes = DEFAULT_NIGHTLY_NOTES
+    else:
+        notes = read_changelog_notes(base_version) or DEFAULT_NOTES
     out_dir = Path(args.out_dir)
     manifest = build_release(out_dir, version, version_code, notes, entries)
     print(
-        f"version={version} version_code={version_code} files={len(entries)} total={manifest['total_size']}B "
-        f"zip_sha256={manifest['zip_sha256']}"
+        f"version={base_version} version_code={version_code} files={len(entries)} total={manifest['total_size']}B "
+        f"zip_sha256={manifest['zip_sha256']}" + (f" version_name={version}" if is_nightly else "")
     )
     print(f"manifest={out_dir / 'latest.json'}")
     return 0
