@@ -100,7 +100,7 @@ Switching sources does not affect books already downloaded on the device.
 ## Security and privacy
 
 - No telemetry, no analytics, no built-in server address; data only goes to the book and progress services you configure.
-- API keys and passwords stay in the local KOReader file `settings/kavitabooks.lua` (plain text — protect your device). They are sent only in the matching request header and never written to logs, URL queries, cover cache names or update requests.
+- API keys and passwords stay in the local KOReader file `settings/kavitabooks.lua` (plain text — protect your device). Apart from the path segment required by Kavita OPDS (masked in logs), they are sent only in the matching request header and never written to logs, URL queries, cover cache names or update requests. Local logs may still contain download paths or book titles — redact them before sharing logs.
 - Credentialed requests do not follow cross-origin / cross-port redirects; OPDS / REST / WebDAV responses are size-capped and oversized transfers are aborted with temp files cleaned up.
 - Deleting only affects local files, with strict download-folder boundary checks, and also removes the book's `.sdr` progress, bookmarks and highlights.
 - Self-update is HTTPS-only and atomically replaces files only after verifying path whitelist, size and SHA-256, with rollback on failure.
