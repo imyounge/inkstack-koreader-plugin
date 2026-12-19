@@ -1681,6 +1681,16 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
+                text = T(_("工具栏显示搜索与过滤：%1"), kbsettings.getToolbarSearch() and _("开") or _("关")),
+                callback = function()
+                    kbsettings.setToolbarSearch(not kbsettings.getToolbarSearch())
+                    UIManager:broadcastEvent(Event:new("ToolbarSearchChanged"))
+                    reopen_hub()
+                end,
+            },
+        },
+        {
+            {
                 text = T(_("退出书籍后返回书架：%1"), kbsettings.getReturnToBookshelf() and _("开") or _("关")),
                 callback = function()
                     kbsettings.setReturnToBookshelf(not kbsettings.getReturnToBookshelf())
