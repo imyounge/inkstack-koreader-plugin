@@ -1007,7 +1007,7 @@ function KavitaBooks:confirmClearLocalDownloads(on_done)
     end
     local dlg
     dlg = ConfirmBox:new{
-        text = T(_("将删除本机已下载的 %1 个文件（共 %2，不影响 Kavita 服务器），确定？"),
+        text = T(_("将删除本机已下载的 %1 个文件（共 %2，不影响远端服务器），确定？"),
             stats.files, kbpages.humanSize(stats.bytes)),
         ok_text = _("删除"),
         ok_callback = function()
