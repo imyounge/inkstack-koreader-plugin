@@ -40,6 +40,10 @@ VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)(?:-nightly\.(\d{8}))?$")
 ROOT_LUA_RE = re.compile(r"^[A-Za-z0-9_-]+\.lua$")
 ICONS_SVG_RE = re.compile(r"^icons/[A-Za-z0-9_-]+\.svg$")
 
+# 仅开发/自动化测试使用、不进生产 manifest/zip 的文件（P3-03）。
+# 生产包默认排除；本地调试可用 --include-dev 打入开发包。
+DEV_ONLY_FILES = {"kbdevauto.lua"}
+
 
 def is_allowed_plugin_path(rel: str) -> bool:
     return bool(ROOT_LUA_RE.match(rel) or ICONS_SVG_RE.match(rel))
@@ -92,10 +96,12 @@ def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def collect_plugin_files() -> list[tuple[str, Path]]:
+def collect_plugin_files(include_dev: bool = False) -> list[tuple[str, Path]]:
     entries: list[tuple[str, Path]] = []
     for p in sorted(PLUGIN_DIR.iterdir(), key=lambda x: x.name):
         if p.is_file() and p.suffix == ".lua" and not p.name.startswith("."):
+            if not include_dev and p.name in DEV_ONLY_FILES:
+                continue
             entries.append((p.name, p))
     icons_dir = PLUGIN_DIR / "icons"
     if icons_dir.is_dir():
@@ -231,9 +237,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Build a Kavita Books KOReader plugin release")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
     ap.add_argument("--notes", default=None, help="Release notes (defaults to the matching CHANGELOG section)")
+    ap.add_argument("--include-dev", action="store_true", help="Include dev-only files (kbdevauto.lua) for local debugging packages")
     args = ap.parse_args()
 
-    entries = collect_plugin_files()
+    entries = collect_plugin_files(include_dev=args.include_dev)
     assert_allowed_paths(entries)
     version = read_version()
     base_version, is_nightly = parse_version(version)
