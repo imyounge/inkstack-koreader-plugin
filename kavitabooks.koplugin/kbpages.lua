@@ -2064,16 +2064,8 @@ function kbpages.openBookshelf(plugin)
         -- OBS-01 / OPT-01：全新首开（三种书源均未完成配置）直接用对应书源表单作为首层弹窗，
         -- 标题即下一步指引；保存成功后进入书架。已有任一有效书源配置（如切换书源后未填完）保持原设置入口。
         if not kbsettings.hasAnyConfiguredSource() then
-            local first_title
-            if book_type == "opds" then
-                first_title = _("先填通用 OPDS 书源连接")
-            elseif book_type == "webdav" then
-                first_title = _("先填 WebDAV 书源连接")
-            else
-                first_title = _("先填 Kavita 服务器地址和 API Key")
-            end
             plugin:showBookSourceFieldsDialog(book_type, nil, {
-                title = first_title,
+                title = _("连接书库"),
                 first_setup = true,
                 on_saved = function()
                     kbpages.openBookshelf(plugin)
