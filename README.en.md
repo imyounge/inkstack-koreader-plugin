@@ -43,7 +43,7 @@ InkStack puts browse → download → read → continue into one KOReader plugin
 
 ## Installation
 
-1. Download `kavitabooks-koreader-plugin.zip` from the [stable direct link](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip) (or from `docs/koreader/` in the repository; the public release repository hosts binaries and update manifests only — the source repository is private).
+1. Download `kavitabooks-koreader-plugin.zip` from the [stable direct link](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip) (or from `docs/koreader/` in the repository; the public release repository hosts binaries and update manifests only; source code lives in this repository).
 2. Unzip it and copy the whole `kavitabooks.koplugin` folder into KOReader's `plugins` directory.
 3. Restart KOReader and tap the **bookshelf icon — three staggered books with a small vermilion seal at the lower right** in the file manager top bar (between Search and Main menu; older KOReader falls back to a bookshelf entry in the Search tab, labelled with the current shelf name). The settings page opens on first launch.
 

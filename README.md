@@ -43,7 +43,7 @@
 
 ## 安装
 
-1. 下载 `kavitabooks-koreader-plugin.zip`（[稳定版直链](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip)，或仓库内 `docs/koreader/`；公开分发站只放构建产物与更新清单，源码仓为私有仓库）。
+1. 下载 `kavitabooks-koreader-plugin.zip`（[稳定版直链](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip)，或仓库内 `docs/koreader/`；公开分发站只放构建产物与更新清单，源码在本仓库）。
 2. 解压后把整个 `kavitabooks.koplugin` 文件夹放到 KOReader 的 `plugins` 目录。
 3. 重启 KOReader，在文件管理器顶部菜单点 **三本错落叠书 + 右下朱砂小方印的书架图标**（位于「搜索」和「主菜单」之间；旧版 KOReader 会回退为「搜索」标签页里的书架入口，名称为当前书架名）。首次打开会进入设置页。
 
