@@ -1198,19 +1198,25 @@ function kbpages.legacySeriesDir(title)
     return root .. "/" .. safe_series_title(title, 100)
 end
 
+local function series_dir_with_sep(root, title, key, sep)
+    local suffix = " [id" .. sep .. key .. "]"
+    local title_limit = math.max(16, 100 - #suffix)
+    local safe_title = safe_series_title(title, title_limit)
+    local full = root .. "/" .. safe_title .. suffix
+    if not isPathInside(root, full) then
+        return root .. "/Kavita" .. suffix, suffix
+    end
+    return full, suffix
+end
+
+-- 跨平台隔离目录命名统一使用 "-"（[id-<key>]），避免 vfat/fuse.fsp 与 Android 拦截 ":"
 function kbpages.seriesDir(title, series_key)
     local root = kbsettings.getDownloadDir()
     local key = kbpages.normalizeSeriesKey(series_key)
     if not key then
         return root .. "/" .. safe_series_title(title, 100)
     end
-    local suffix = " [id:" .. key .. "]"
-    local title_limit = math.max(16, 100 - #suffix)
-    local safe_title = safe_series_title(title, title_limit)
-    local full = root .. "/" .. safe_title .. suffix
-    if not isPathInside(root, full) then
-        return root .. "/Kavita" .. suffix
-    end
+    local full = series_dir_with_sep(root, title, key, "-")
     return full
 end
 
@@ -1280,16 +1286,16 @@ local function is_title_ambiguous(title, series_key, opts)
             if sk ~= key then return true end
         end
     end
-    -- 磁盘检查：下载根目录中是否已存在同名但不同 [id:<other_key>] 的目录
+    -- 磁盘检查：下载根目录中是否已存在同名但不同 [id-<other_key>] 或历史 [id:<other_key>] 的目录
     local root = kbsettings.getDownloadDir and kbsettings.getDownloadDir()
     if root and root ~= "" and lfs.dir and lfs.attributes(root, "mode") == "directory" then
         local ok, iter, state = pcall(lfs.dir, root)
         if ok then
             for name in iter, state do
                 if name ~= "." and name ~= ".." then
-                    local dtitle, did = name:match("^(.*) %[id:([%w_%-]+)%]$")
-                    if dtitle and did and did ~= key then
-                        local suffix = " [id:" .. did .. "]"
+                    local dtitle, sep, did = name:match("^(.*) %[id([:%-])([%w_%-]+)%]$")
+                    if dtitle and sep and did and did ~= key then
+                        local suffix = " [id" .. sep .. did .. "]"
                         local expected = safe_series_title(title, math.max(16, 100 - #suffix))
                         local dl = dtitle:lower()
                         if dl == expected:lower() or dl == lkl then
@@ -1425,7 +1431,7 @@ function kbpages.localCount(title, series_key, opts)
 end
 
 -- 删除指定系列的本地下载：
--- 1) 仅当 series_key 合法时，才允许递归删除该 key 独占的 `[id:<key>]` 新目录；
+-- 1) 仅当 series_key 合法时，才允许递归删除该 key 独占的 `[id-<key>]` 新目录（向后兼容历史 `[id:<key>]` 独占目录）；
 -- 2) 严禁因为删除某个系列就递归删除旧 `<系列名>/` 目录；
 -- 3) 若无同名歧义且传入了明确归属的文件清单（opts.book_filenames / opts.books），
 --    仅对旧目录里匹配的具体文件逐一调用 deleteLocalBook 清理，归属不明的文件一律保留。
@@ -1440,44 +1446,45 @@ function kbpages.deleteLocalSeries(title, series_key, opts)
     local removed = 0
 
     if key then
-        local dir = kbpages.seriesDir(title, key)
-        local expected_suffix = " [id:" .. key .. "]"
-        -- 双重边界校验：只允许删除下载根目录下一级且带当前 [id:<key>] 后缀的独占目录
-        if isPathInside(root, dir) then
-            local rel = dir:sub(#root + 2)
-            if rel ~= "" and not rel:find("/", 1, true)
-                and #rel > #expected_suffix and rel:sub(-#expected_suffix) == expected_suffix
-                and lfs.attributes(dir, "mode") == "directory" then
-                local names = {}
-                local ok, iter, state = pcall(lfs.dir, dir)
-                if ok then
-                    for name in iter, state do
-                        if name ~= "." and name ~= ".." then
-                            names[#names + 1] = name
-                        end
-                    end
-                end
-                for _, name in ipairs(names) do
-                    local p = dir .. "/" .. name
-                    local mode = lfs.attributes(p, "mode")
-                    if mode == "file" then
-                        if os.remove(p) then
-                            removed = removed + 1
-                            valid_cache[p] = nil
-                        end
-                    elseif mode == "directory" then
-                        local sub = {}
-                        local sok, siter, sstate = pcall(lfs.dir, p)
-                        if sok then
-                            for sname in siter, sstate do
-                                if sname ~= "." and sname ~= ".." then sub[#sub + 1] = sname end
+        -- 双重边界校验：只允许删除下载根目录下一级且带当前 [id-<key>] 或历史 [id:<key>] 后缀的独占目录
+        for _, sep in ipairs({ "-", ":" }) do
+            local dir, expected_suffix = series_dir_with_sep(root, title, key, sep)
+            if isPathInside(root, dir) then
+                local rel = dir:sub(#root + 2)
+                if rel ~= "" and not rel:find("/", 1, true)
+                    and #rel > #expected_suffix and rel:sub(-#expected_suffix) == expected_suffix
+                    and lfs.attributes(dir, "mode") == "directory" then
+                    local names = {}
+                    local ok, iter, state = pcall(lfs.dir, dir)
+                    if ok then
+                        for name in iter, state do
+                            if name ~= "." and name ~= ".." then
+                                names[#names + 1] = name
                             end
                         end
-                        for _, sname in ipairs(sub) do os.remove(p .. "/" .. sname) end
-                        lfs.rmdir(p)
                     end
+                    for _, name in ipairs(names) do
+                        local p = dir .. "/" .. name
+                        local mode = lfs.attributes(p, "mode")
+                        if mode == "file" then
+                            if os.remove(p) then
+                                removed = removed + 1
+                                valid_cache[p] = nil
+                            end
+                        elseif mode == "directory" then
+                            local sub = {}
+                            local sok, siter, sstate = pcall(lfs.dir, p)
+                            if sok then
+                                for sname in siter, sstate do
+                                    if sname ~= "." and sname ~= ".." then sub[#sub + 1] = sname end
+                                end
+                            end
+                            for _, sname in ipairs(sub) do os.remove(p .. "/" .. sname) end
+                            lfs.rmdir(p)
+                        end
+                    end
+                    lfs.rmdir(dir)
                 end
-                lfs.rmdir(dir)
             end
         end
     end
