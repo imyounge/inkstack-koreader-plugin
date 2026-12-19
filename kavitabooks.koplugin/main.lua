@@ -1349,7 +1349,7 @@ function KavitaBooks:showSettingsDialog(on_saved)
         },
         {
             {
-                text = T(_("云同步目录 / 云端导入：%1…"),
+                text = T(_("云同步书籍 / 云同步目录：%1…"),
                     kbsettings.isCloudSyncConfigured() and _("已配置") or _("未配置")),
                 callback = function()
                     close_hub()
