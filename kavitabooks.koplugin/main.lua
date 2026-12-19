@@ -34,9 +34,9 @@ local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
 local kboffline = require("kboffline")
 
-local PLUGIN_VERSION = "0.1.4"
+local PLUGIN_VERSION = "0.1.5"
 -- 清单 version_code 单调递增，与 0.x 版本号数字无关；比较升级优先看该整数。
-local PLUGIN_VERSION_CODE = 7
+local PLUGIN_VERSION_CODE = 8
 
 local TAB_ICON_NAME = "kavita_bookshelf"
 

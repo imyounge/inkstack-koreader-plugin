@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.5 — 2026-12-19
+
+- 多选模式新增「**下载本地 (N)**」批量下载：系列网格 / 资料库系列网格 / 卷册列表 / 卷册网格 4 个入口；确认后只下载本机还没有的卷册，已下载的自动跳过；系列多选按钮上的 N 为**选中系列数**（不预取 feed，实际缺失卷册在确认后读取时确定）。
+- 批量下载支持取消（保留已完成本数）、失败继续并汇总结果、哈希去重、窄屏底栏自动折两行、离线提示与拦截。
+- 修 2 处上一版内测问题：底栏「所选没有已下载文件」误提示（无候选时改为「所选已全部下载」或按实际选择判断）、卷册多选汇总「跳过已下载 M 本」（`skipped_initial` 正确传入）。
+- 版本：`version` 由 `0.1.4` 升为 `0.1.5`，`PLUGIN_VERSION_CODE` 由 7 递增为 8；清单 schema、路径白名单与更新机制均不变。
+
 ## v0.1.4 — 2026-12-19
 
 - 更新源迁移：默认更新清单与 Nightly 清单改指公开只读分发仓 `imyounge/inkstack-koreader-releases` 的 GitHub Pages（`https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json`、`https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`）。源码仓已转为私有，公开分发仓只放构建产物与更新清单；旧版（≤ 0.1.3）仍指向旧地址，需手动用稳定版 zip 重装一次。
