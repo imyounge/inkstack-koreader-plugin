@@ -232,6 +232,7 @@ kboffline.ONLINE_ACTIONS = {
     remote_browse = "remote_browse",   -- 远端资料库 / 目录浏览
     search = "search",                  -- 在线搜索
     cloud_import = "cloud_import",     -- 云端导入
+    download = "download",             -- 下载队列 / 批量下载
     remote_refresh = "remote_refresh", -- 强制刷新远端书架
     progress_sync = "progress_sync",    -- 云端进度同步 / 上传
     update_check = "update_check",      -- 检查插件更新

@@ -723,7 +723,7 @@ local function build_kavita_toolbar(width, opts)
         local hint = CenterContainer:new{
             dimen = Geom:new{ x = 0, y = 0, w = width, h = row_h },
             TextWidget:new{
-                text = _("点按选择；底部可全选 / 删除本地 / 完成"),
+                text = _("点按选择；底部可全选 / 下载本地 / 删除本地 / 完成"),
                 face = Font:getFace("cfont", 13),
                 bold = false,
                 fgcolor = Blitbuffer.COLOR_DARK_GRAY,
@@ -807,11 +807,13 @@ local function build_kavita_toolbar(width, opts)
 end
 
 ------------------------------------------------------------------------
--- 多选底栏（网格 / 卷册列表共用）：已选 N 项 | 全选/取消全选 | 删除本地 | 完成
+-- 多选底栏（网格 / 卷册列表共用）：已选 N 项 | 全选/取消全选 | 下载本地 | 删除本地 | 完成
+-- 窄屏放不下时自动折成两行，避免 Kindle 竖屏/大字号下按钮被截断。
 ------------------------------------------------------------------------
-local function build_selection_bar(width, fs, count, selectable_total, handlers, local_selected, all_partial)
+local function build_selection_bar(width, fs, count, selectable_total, handlers, local_selected, all_partial, download_candidates)
     fs = fs or 15
     local_selected = local_selected or 0
+    download_candidates = download_candidates or 0
     local function mkbtn(text, cb, enabled, bold, bordersize)
         return Button:new{
             text = text,
@@ -844,6 +846,10 @@ local function build_selection_bar(width, fs, count, selectable_total, handlers,
     local btn_all = mkbtn(all_text, function()
         if handlers.on_toggle_all then handlers.on_toggle_all(all_selected) end
     end, true, false, 1)
+    -- 下载按钮数字只统计「实际还没有下载」的已选项；为 0 时禁用
+    local btn_dl = mkbtn(T(_("下载本地 (%1)"), download_candidates), function()
+        if handlers.on_download then handlers.on_download() end
+    end, download_candidates > 0, false, 1)
     -- 删除按钮括号里的数字只统计「实际有本地文件」的已选项；为 0 时禁用并显示提示
     local btn_del = mkbtn(T(_("删除本地 (%1)"), local_selected), function()
         if handlers.on_delete then handlers.on_delete() end
@@ -853,33 +859,83 @@ local function build_selection_bar(width, fs, count, selectable_total, handlers,
     end, true, true, 2)
     local gap = px(6)
     local pad = px(8)
-    local used = label:getSize().w + btn_all:getSize().w + btn_del:getSize().w + btn_done:getSize().w
-    local spacer_w = math.max(px(6), width - 2 * pad - used - gap * 3)
-    local row = HorizontalGroup:new{
-        align = "center",
-        HorizontalSpan:new{ width = pad },
-        label,
-        HorizontalSpan:new{ width = spacer_w },
-        btn_all,
-        HorizontalSpan:new{ width = gap },
-        btn_del,
-        HorizontalSpan:new{ width = gap },
-        btn_done,
-        HorizontalSpan:new{ width = pad },
-    }
+    local actions = { btn_dl, btn_del, btn_done }
+    local actions_w = 0
+    for i, w in ipairs(actions) do
+        actions_w = actions_w + w:getSize().w + (i > 1 and gap or 0)
+    end
+    local one_row_w = label:getSize().w + btn_all:getSize().w + actions_w + gap * 4
+    local content_rows
+    if one_row_w + px(6) <= width - 2 * pad then
+        local spacer_w = math.max(px(6), width - 2 * pad - one_row_w)
+        local row = HorizontalGroup:new{
+            align = "center",
+            HorizontalSpan:new{ width = pad },
+            label,
+            HorizontalSpan:new{ width = spacer_w },
+            btn_all,
+            HorizontalSpan:new{ width = gap },
+            btn_dl,
+            HorizontalSpan:new{ width = gap },
+            btn_del,
+            HorizontalSpan:new{ width = gap },
+            btn_done,
+            HorizontalSpan:new{ width = pad },
+        }
+        content_rows = VerticalGroup:new{
+            CenterContainer:new{
+                dimen = Geom:new{ x = 0, y = 0, w = width, h = row:getSize().h },
+                row,
+            },
+        }
+    else
+        local row1 = HorizontalGroup:new{
+            align = "center",
+            HorizontalSpan:new{ width = pad },
+            label,
+            HorizontalSpan:new{ width = math.max(px(6), width - 2 * pad - label:getSize().w - btn_all:getSize().w) },
+            btn_all,
+            HorizontalSpan:new{ width = pad },
+        }
+        local row2 = HorizontalGroup:new{
+            align = "center",
+            btn_dl,
+            HorizontalSpan:new{ width = gap },
+            btn_del,
+            HorizontalSpan:new{ width = gap },
+            btn_done,
+        }
+        content_rows = VerticalGroup:new{
+            CenterContainer:new{
+                dimen = Geom:new{ x = 0, y = 0, w = width, h = row1:getSize().h },
+                row1,
+            },
+            VerticalSpan:new{ width = px(4) },
+            CenterContainer:new{
+                dimen = Geom:new{ x = 0, y = 0, w = width, h = row2:getSize().h },
+                row2,
+            },
+        }
+    end
     local bar_pad_v = px(6)
-    local content_h = row:getSize().h + bar_pad_v * 2
+    local content_h = content_rows:getSize().h + bar_pad_v * 2
     local holder = VerticalGroup:new{
         make_line(width, Blitbuffer.COLOR_GRAY_D),
         CenterContainer:new{
             dimen = Geom:new{ x = 0, y = 0, w = width, h = content_h },
-            row,
+            content_rows,
         },
     }
     local h = content_h + 1
-    if local_selected == 0 then
+    local hint_text
+    if local_selected == 0 and download_candidates == 0 then
+        hint_text = _("所选没有已下载文件")
+    elseif download_candidates == 0 then
+        hint_text = _("所选已全部下载")
+    end
+    if hint_text then
         local hint = TextWidget:new{
-            text = _("所选没有已下载文件"),
+            text = hint_text,
             face = Font:getFace("cfont", math.max(11, fs - 2)),
             bold = false,
             fgcolor = Blitbuffer.COLOR_DARK_GRAY,
@@ -1143,21 +1199,33 @@ end
 function KbScrollGrid:_buildSelBar()
     local loaded_selectable = 0
     local local_selected = 0
+    local download_candidates = 0
     for i = 1, #self.cells do
         local cell = self.cells[i]
         if self:isSelectable(cell.entry) then
             loaded_selectable = loaded_selectable + 1
-            if self.selected[cell.entry] and (cell.entry.local_count or 0) > 0 then
-                local_selected = local_selected + 1
+            if self.selected[cell.entry] then
+                if (cell.entry.local_count or 0) > 0 then
+                    local_selected = local_selected + 1
+                end
+                local candidate = (cell.entry.local_count or 0) <= 0
+                if self.download_candidate_cb then
+                    local okc, res = pcall(self.download_candidate_cb, cell.entry)
+                    candidate = okc and res ~= false
+                end
+                if candidate then
+                    download_candidates = download_candidates + 1
+                end
             end
         end
     end
     local all_partial = self.fetch_page ~= nil and loaded_selectable < self:itemCount()
     local bar, bar_h = build_selection_bar(self.inner_w, self.fs_btn or 15, self.selected_count or 0, loaded_selectable, {
         on_toggle_all = function(unselect) self:toggleSelectAll(unselect) end,
+        on_download = function() self:downloadSelected() end,
         on_delete = function() self:deleteSelected() end,
         on_done = function() self:setSelectionMode(false) end,
-    }, local_selected, all_partial)
+    }, local_selected, all_partial, download_candidates)
     self.sel_bar_h = bar_h
     return bar, bar_h
 end
@@ -1266,6 +1334,20 @@ function KbScrollGrid:deleteSelected()
     if #entries == 0 then return end
     if self.delete_local_cb then
         self.delete_local_cb(self, entries)
+    end
+end
+
+function KbScrollGrid:downloadSelected()
+    local entries = {}
+    for i = 1, #self.cells do
+        local e = self.cells[i].entry
+        if self.selected[e] then
+            entries[#entries + 1] = e
+        end
+    end
+    if #entries == 0 then return end
+    if self.download_local_cb then
+        self.download_local_cb(self, entries)
     end
 end
 
@@ -2164,18 +2246,32 @@ function KbListMenu:_updateSelBar()
     local width = self.inner_dimen and self.inner_dimen.w or self.dimen.w
     local total = #self.item_table
     local local_selected = 0
+    local download_candidates = 0
     for item, selected in pairs(self.sel_selected or {}) do
-        if selected and (item.local_count or 0) > 0 then
-            local_selected = local_selected + 1
+        if selected then
+            if (item.local_count or 0) > 0 then
+                local_selected = local_selected + 1
+            end
+            local candidate = (item.local_count or 0) <= 0
+            if self.sel_download_candidate_cb then
+                local okc, res = pcall(self.sel_download_candidate_cb, item)
+                candidate = okc and res ~= false
+            end
+            if candidate then
+                download_candidates = download_candidates + 1
+            end
         end
     end
     local holder, bar_h = build_selection_bar(width, fs, self.sel_count or 0, total, {
         on_toggle_all = function() self:selectAllToggle() end,
+        on_download = function()
+            if self.sel_download_cb then self.sel_download_cb(self) end
+        end,
         on_delete = function()
             if self.sel_delete_cb then self.sel_delete_cb(self) end
         end,
         on_done = function() self:setSelectionMode(false) end,
-    }, local_selected)
+    }, local_selected, nil, download_candidates)
     self.footer_height = bar_h
     pi[1] = holder
     pi:resetLayout()
