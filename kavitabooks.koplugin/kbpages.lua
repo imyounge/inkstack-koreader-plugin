@@ -257,7 +257,7 @@ local function enterCloudImport(plugin)
     if not guardOnlineAction("cloud_import") then return end
     if not kbsettings.isCloudSyncConfigured() then
         UIManager:show(InfoMessage:new{
-            text = _("尚未配置云同步目录：请在设置 → 云同步书籍 / 云同步目录 中填写 WebDAV 根地址，或开启「复用 WebDAV 书源」。"),
+            text = _("尚未配置云同步目录：请在 设置 → 云同步目录 填写 WebDAV 根地址，或开启「复用 WebDAV 书源」。"),
             timeout = 4,
         })
         return
@@ -2025,7 +2025,7 @@ function kbpages.showLibraryPicker(plugin, current_id, libraries, on_select)
         end
     end
     if kbsettings.isCloudSyncConfigured() then
-        add_choice(_("云同步书籍"), function()
+        add_choice(_("云同步"), function()
             enterCloudImport(plugin)
         end)
     end
@@ -2084,7 +2084,7 @@ function kbpages.openBookshelf(plugin)
             })
             return
         end
-        local msg = T(_("请先在设置 → 书库来源与进度同步 中完成「%1」连接配置"), kbsettings.getBookSourceLabel())
+        local msg = T(_("请先在 设置 → 书源与进度源 完成「%1」连接"), kbsettings.getBookSourceLabel())
         UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
         plugin:showSettingsDialog(function()
             kbpages.openBookshelf(plugin)
@@ -3381,7 +3381,7 @@ function kbpages.showGenericHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("云同步书籍…"),
+                    text = _("云同步…"),
                     callback = function()
                         UIManager:close(dialog)
                         enterCloudImport(plugin)
@@ -3411,7 +3411,7 @@ function kbpages.showGenericHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步（kosync）说明…"),
+                    text = _("同步说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
@@ -4057,7 +4057,7 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("云同步书籍…"),
+                    text = _("云同步…"),
                     callback = function()
                         UIManager:close(dialog)
                         enterCloudImport(plugin)
@@ -4087,7 +4087,7 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步说明…"),
+                    text = _("同步说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
@@ -4351,7 +4351,7 @@ local function show_cloud_summary(entry)
         lines[#lines + 1] = _("说明：") .. _("元数据缺失，信息以云端文件名为准")
     end
     UIManager:show(TextViewer:new{
-        title = _("云同步书籍"),
+        title = _("云同步"),
         text = table.concat(lines, "\n"),
         width = Screen:getWidth(),
         height = Screen:getHeight(),
@@ -4367,15 +4367,15 @@ showCloudImport = function(plugin, opts)
             show_error(_("请先在设置中配置云同步目录 WebDAV 根 URL"))
             return
         end
-        local busy = show_busy(_("正在读取云同步书籍…"))
+        local busy = show_busy(_("正在读取云同步…"))
         local items, err, code = kbcloud.listRemoteBooks()
         close_busy(busy)
         if not items then
-            local msg = err or _("无法读取云同步书籍目录")
+            local msg = err or _("无法读取云同步目录")
             if code == 401 or code == 403 then
                 msg = _("认证失败：请检查 WebDAV 用户名或密码")
             end
-            show_error(msg, _("云同步书籍加载失败"))
+            show_error(msg, _("云同步加载失败"))
             return
         end
         local local_map = kbcloud.scanLocalHashes(false)
@@ -4408,7 +4408,7 @@ showCloudImport = function(plugin, opts)
         end
         if #entries == 0 then
             UIManager:show(InfoMessage:new{
-                text = _("云同步书籍里还没有书（先在 Android / Apple 端导入并开启云同步）"),
+                text = _("云同步里还没有书：先在 Android / Apple 端导入并开启云同步。"),
                 timeout = 4,
             })
             return
@@ -4422,7 +4422,7 @@ showCloudImport = function(plugin, opts)
             showCloudImport(plugin, { initial_scroll = opts.initial_scroll })
         end
         grid = KbGrid:new{
-            title = _("云同步书籍"),
+            title = _("云同步"),
             subtitle = T(_("云端 · %1 本"), #entries),
             item_table = entries,
             view_mode = kbsettings.getViewMode(),
@@ -4982,7 +4982,7 @@ function kbpages.showStatsMenu(plugin, grid)
                         UIManager:close(dialog)
                         local confirm
                         confirm = ConfirmBox:new{
-                            text = _("将清空阅读时长、连续天数和今年读完的图书记录，确定？"),
+                            text = _("将清空阅读时长、连续打卡与「今年读完」记录；不影响书架、下载、进度与目标。"),
                             ok_text = _("清空"),
                             ok_callback = function()
                                 UIManager:close(confirm)
@@ -5026,7 +5026,7 @@ function kbpages.showHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("云同步书籍…"),
+                    text = _("云同步…"),
                     callback = function()
                         UIManager:close(dialog)
                         enterCloudImport(plugin)
@@ -5056,7 +5056,7 @@ function kbpages.showHomeMenu(plugin, grid)
             },
             {
                 {
-                    text = _("阅读进度同步（kosync）说明…"),
+                    text = _("同步说明…"),
                     callback = function()
                         UIManager:close(dialog)
                         plugin:showKosyncHelp()
