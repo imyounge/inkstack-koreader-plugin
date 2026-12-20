@@ -1368,6 +1368,8 @@ function KavitaBooks:showUpdateDialog(on_back)
     local function back()
         if on_back then UIManager:nextTick(on_back) end
     end
+    -- 离线门禁：离线时只给轻提示，不再弹联网确认框
+    if kbpages.guardOnlineAction and not kbpages.guardOnlineAction("update_check") then return end
     NetworkMgr:runWhenConnected(function()
         local busy = InfoMessage:new{ text = _("正在检查更新…"), timeout = nil }
         UIManager:show(busy)
@@ -1575,6 +1577,7 @@ function KavitaBooks:showAdvancedSettingsDialog(on_back)
                 text = _("重新检测 REST API"),
                 enabled = enabled and has_server,
                 callback = function()
+                    if kbpages.guardOnlineAction and not kbpages.guardOnlineAction("remote_browse") then return end
                     close_hub()
                     NetworkMgr:runWhenConnected(function()
                         local busy = InfoMessage:new{ text = _("正在检测 Kavita REST API…"), timeout = nil }
