@@ -1183,6 +1183,8 @@ function KavitaBooks:showStorageDialog(on_back)
     local dialog
     local function show()
         local stats = kbpages.downloadStats()
+        local limit = kbsettings.getCoverCacheLimitMB()
+        local count, bytes = kbcover.cacheUsage()
         local buttons = {
             {
                 {
@@ -1219,7 +1221,20 @@ function KavitaBooks:showStorageDialog(on_back)
             },
             {
                 {
-                    text = _("清除封面缓存"),
+                    text = T(_("封面缓存上限：%1"), limit == 0 and _("不限") or T(_("%1 MB"), limit)),
+                    callback = function()
+                        local cur = kbsettings.getCoverCacheLimitMB()
+                        local next_limit = cur == 50 and 100 or cur == 100 and 200 or cur == 200 and 0 or 50
+                        kbsettings.setCoverCacheLimitMB(next_limit)
+                        kbcover.enforceLimit(next_limit * 1024 * 1024)
+                        UIManager:close(dialog)
+                        show()
+                    end,
+                },
+            },
+            {
+                {
+                    text = T(_("清除封面缓存（%1 个文件 · %2）"), count, kbpages.humanSize(bytes)),
                     callback = function()
                         local n = kbcover.clearCache()
                         UIManager:show(InfoMessage:new{
