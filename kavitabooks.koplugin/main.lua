@@ -392,6 +392,33 @@ local function validate_connection(server, key)
     return nil
 end
 
+-- 递归移动旧下载目录内容到新目录（同存储分区内 os.rename 即可；子目录连同 sidecar .sdr 一并迁移）
+local function move_dir_contents(old_dir, new_dir)
+    if not old_dir or not new_dir or old_dir == new_dir then return 0, 0 end
+    local moved, failed = 0, 0
+    local ok, iter, state = pcall(lfs.dir, old_dir)
+    if not ok then return 0, 1 end
+    local names = {}
+    for name in iter, state do
+        if name ~= "." and name ~= ".." then names[#names + 1] = name end
+    end
+    for _, name in ipairs(names) do
+        local src = old_dir .. "/" .. name
+        local dst = new_dir .. "/" .. name
+        local mode = lfs.attributes(src, "mode")
+        if mode == "directory" then
+            util.makePath(dst)
+            local m, f = move_dir_contents(src, dst)
+            moved = moved + m
+            failed = failed + f
+            pcall(lfs.rmdir, src)
+        elseif mode == "file" then
+            if os.rename(src, dst) then moved = moved + 1 else failed = failed + 1 end
+        end
+    end
+    return moved, failed
+end
+
 local function validate_download_dir(dir)
     if dir ~= "" then
         if #dir > 1024 then return _("下载目录路径过长（最多 1024 字节）") end
@@ -494,12 +521,14 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
     -- 保存后必须真实联网探测一次：成功才提示「连接成功」并继续；失败显示具体错误并留在当前表单。
     -- 探测期间忽略重复点击（probing 守卫），避免重复保存 / 重复探测。
     local probing = false
-    local function connect_after_save()
+    local function connect_after_save(on_probe_failed)
         if probing then return end
         probing = true
         local ok, err = probe_connection()
         probing = false
         if not ok then
+            -- 探测失败：先回滚快照旧值，再留在表单提示错误；「取消」即放弃本次修改
+            if on_probe_failed then on_probe_failed() end
             UIManager:show(InfoMessage:new{ text = err, timeout = 4 })
             return
         end
@@ -579,11 +608,22 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
                 UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
                 return
             end
+            -- 探测前快照旧值：联网探测失败时回滚，避免坏地址落盘后「取消」无法撤销
+            local old = {
+                server = kbsettings.getServer(),
+                api_key = kbsettings.getApiKey(),
+                source = kbsettings.getBookSourceType(),
+            }
             kbsettings.setServer(server)
             kbsettings.setApiKey(key)
             kbsettings.setBookSourceType("kavita")
             self:resetDataClients()
-            connect_after_save()
+            connect_after_save(function()
+                kbsettings.setServer(old.server)
+                kbsettings.setApiKey(old.api_key)
+                kbsettings.setBookSourceType(old.source)
+                self:resetDataClients()
+            end)
         end
         dialog = MultiInputDialog:new{
             title = opts.title or _("Kavita 服务器与 API Key"),
@@ -622,6 +662,13 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
             UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
             return
         end
+        -- 探测前快照旧值：联网探测失败时回滚，避免坏地址落盘后「取消」无法撤销
+        local old = {
+            url = is_opds and kbsettings.getOpdsUrl() or kbsettings.getWebdavUrl(),
+            username = is_opds and kbsettings.getOpdsUsername() or kbsettings.getWebdavUsername(),
+            password = is_opds and kbsettings.getOpdsPassword() or kbsettings.getWebdavPassword(),
+            source = kbsettings.getBookSourceType(),
+        }
         if is_opds then
             kbsettings.setOpdsUrl(f.url)
             kbsettings.setOpdsUsername(f.username)
@@ -633,7 +680,19 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
         end
         kbsettings.setBookSourceType(kind)
         self:resetDataClients()
-        connect_after_save()
+        connect_after_save(function()
+            if is_opds then
+                kbsettings.setOpdsUrl(old.url)
+                kbsettings.setOpdsUsername(old.username)
+                kbsettings.setOpdsPassword(old.password)
+            else
+                kbsettings.setWebdavUrl(old.url)
+                kbsettings.setWebdavUsername(old.username)
+                kbsettings.setWebdavPassword(old.password)
+            end
+            kbsettings.setBookSourceType(old.source)
+            self:resetDataClients()
+        end)
     end
     dialog = MultiInputDialog:new{
         title = opts.title or (is_opds and _("通用 OPDS 书源") or _("WebDAV 书源")),
@@ -709,6 +768,7 @@ function KavitaBooks:showKosyncFieldsDialog(on_back, activate)
                         kbsettings.setKosyncPassword(f.password)
                         if activate then kbsettings.setProgressSourceType("kosync") end
                         UIManager:close(dialog)
+                        UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
                         if on_back then UIManager:nextTick(on_back) end
                     end,
                 },
@@ -722,7 +782,8 @@ end
 -- FR-26：独立云同步根（本地导入）配置；与书源 WebDAV 配置解耦，可快捷复用 WebDAV 书源。
 -- 显式填写的云同步地址优先；留空且开启复用时回退书源 WebDAV 的 url/user/password。
 function KavitaBooks:showCloudSyncDialog(on_saved, draft)
-    local reuse = kbsettings.getCloudSyncReuseWebdav()
+    -- 复用开关也随 draft 携带：只在点「保存」时统一落盘；「取消」不写任何状态
+    local reuse = (draft and draft.reuse ~= nil) and draft.reuse or kbsettings.getCloudSyncReuseWebdav()
     local url_val = draft and draft.url or kbsettings.getCloudSyncUrl()
     local user_val = draft and draft.username or kbsettings.getCloudSyncUsername()
     local pass_val = draft and draft.password or kbsettings.getCloudSyncPassword()
@@ -768,8 +829,9 @@ function KavitaBooks:showCloudSyncDialog(on_saved, draft)
                             url = tostring(cur[1] or ""),
                             username = tostring(cur[2] or ""),
                             password = tostring(cur[3] or ""),
+                            reuse = not reuse,
                         }
-                        kbsettings.setCloudSyncReuseWebdav(not reuse)
+                        -- 不立即写设置：随「保存」统一落盘；「取消」不写任何状态
                         UIManager:close(dialog)
                         UIManager:nextTick(function() self:showCloudSyncDialog(on_saved, next_draft) end)
                     end,
@@ -809,10 +871,12 @@ function KavitaBooks:showCloudSyncDialog(on_saved, draft)
                             UIManager:show(InfoMessage:new{ text = _("请同时填写 WebDAV 密码（无账号时两者留空）"), timeout = 4 })
                             return
                         end
+                        kbsettings.setCloudSyncReuseWebdav(reuse)
                         kbsettings.setCloudSyncUrl(f.url)
                         kbsettings.setCloudSyncUsername(f.username)
                         kbsettings.setCloudSyncPassword(f.password)
                         self:resetDataClients()
+                        UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
                         close_dialog()
                     end,
                 },
@@ -838,6 +902,7 @@ function KavitaBooks:showConnectionDialog(on_saved)
         local function open_book_picker()
             close_hub()
             local picker
+            local current_source = kbsettings.getBookSourceType()
             local function choose(kind)
                 UIManager:close(picker)
                 UIManager:nextTick(function()
@@ -847,13 +912,16 @@ function KavitaBooks:showConnectionDialog(on_saved)
                     end)
                 end)
             end
+            local function src_text(value, text)
+                return current_source == value and ("✓ " .. text) or text
+            end
             picker = ButtonDialog:new{
                 title = _("选择书源"),
                 buttons = {
-                    { { text = _("Kavita（OPDS + 可选 REST API）"), callback = function() choose("kavita") end } },
-                    { { text = _("通用 OPDS（OPDS 根 URL + 可选 Basic）"), callback = function() choose("opds") end } },
-                    { { text = _("WebDAV（根 URL + 可选 Basic）"), callback = function() choose("webdav") end } },
-                    { { text = _("返回"), callback = function() UIManager:close(picker); open_hub() end } },
+                    { { text = src_text("kavita", _("Kavita（OPDS + 可选 REST API）")), callback = function() choose("kavita") end } },
+                    { { text = src_text("opds", _("通用 OPDS（OPDS 根 URL + 可选 Basic）")), callback = function() choose("opds") end } },
+                    { { text = src_text("webdav", _("WebDAV（根 URL + 可选 Basic）")), callback = function() choose("webdav") end } },
+                    { { text = _("关闭"), callback = function() UIManager:close(picker); open_hub() end } },
                 },
             }
             UIManager:show(picker)
@@ -873,13 +941,17 @@ function KavitaBooks:showConnectionDialog(on_saved)
                     open_hub()
                 end
             end
+            local current_progress = kbsettings.getProgressSourceType()
+            local function prog_text(value, text)
+                return current_progress == value and ("✓ " .. text) or text
+            end
             picker = ButtonDialog:new{
                 title = _("选择进度源"),
                 buttons = {
-                    { { text = _("跟随书源"), callback = function() choose_progress("follow") end } },
-                    { { text = _("标准 kosync（KOReader 自带 Progress sync）"), callback = function() choose_progress("kosync") end } },
-                    { { text = _("关闭（仅本地）"), callback = function() choose_progress("off") end } },
-                    { { text = _("返回"), callback = function() UIManager:close(picker); open_hub() end } },
+                    { { text = T(_("跟随书源 → %1"), kbsettings.getProgressTargetDescription()), callback = function() choose_progress("follow") end } },
+                    { { text = prog_text("kosync", _("标准 kosync（KOReader 自带 Progress sync）")), callback = function() choose_progress("kosync") end } },
+                    { { text = prog_text("off", _("关闭（仅本地）")), callback = function() choose_progress("off") end } },
+                    { { text = _("关闭"), callback = function() UIManager:close(picker); open_hub() end } },
                 },
             }
             UIManager:show(picker)
@@ -991,6 +1063,7 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                             UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
                             return
                         end
+                        local new_eff = (dir == "") and kbsettings.getDefaultDownloadDir() or dir
                         if dir ~= "" then
                             util.makePath(dir)
                             if lfs.attributes(dir, "mode") ~= "directory" then
@@ -1001,10 +1074,44 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                                 return
                             end
                         end
-                        kbsettings.setDownloadDir(dir)
-                        self:clearViewCaches()
-                        UIManager:close(dialog)
-                        if on_saved then UIManager:nextTick(on_saved) end
+                        local function proceed_save()
+                            kbsettings.setDownloadDir(dir)
+                            self:clearViewCaches()
+                            UIManager:close(dialog)
+                            UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
+                            if on_saved then UIManager:nextTick(on_saved) end
+                        end
+                        -- 旧目录仍有已下载文件且目录将变更时，先明确提醒并提供「移动 / 仅修改 / 取消」
+                        local old_stats = kbpages.downloadStats()
+                        local old_dir = old_stats.dir
+                        if old_stats.files > 0 and old_dir ~= new_eff then
+                            local confirm
+                            confirm = ButtonDialog:new{
+                                title = _("下载目录"),
+                                buttons = {
+                                    { {
+                                        text = T(_("移动并修改（%1 个文件）"), old_stats.files),
+                                        callback = function()
+                                            UIManager:close(confirm)
+                                            util.makePath(new_eff)
+                                            move_dir_contents(old_dir, new_eff)
+                                            proceed_save()
+                                        end,
+                                    } },
+                                    { {
+                                        text = _("仅修改目录（旧文件保留在原目录）"),
+                                        callback = function()
+                                            UIManager:close(confirm)
+                                            proceed_save()
+                                        end,
+                                    } },
+                                    { { text = _("取消"), callback = function() UIManager:close(confirm) end } },
+                                },
+                            }
+                            UIManager:show(confirm)
+                            return
+                        end
+                        proceed_save()
                     end,
                 },
             },
@@ -1050,6 +1157,7 @@ function KavitaBooks:showShelfNameDialog(on_saved)
                         end
                         kbsettings.setShelfName(name)
                         UIManager:close(dialog)
+                        UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
                         if on_saved then UIManager:nextTick(on_saved) end
                     end,
                 },
@@ -1112,6 +1220,7 @@ function KavitaBooks:showStatsGoalDialog(kind, on_saved)
                             end
                         end
                         UIManager:close(dialog)
+                        UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
                         if on_saved then UIManager:nextTick(on_saved) end
                     end,
                 },
@@ -1499,7 +1608,8 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
     local manifest = res.manifest
     -- 展示/跳过标识：优先 version_name（Nightly 形如 0.1.0-nightly.20261219），旧清单回退 version
     local display = kbupdate.displayName(manifest)
-    local notes = manifest.notes ~= "" and manifest.notes or _("（无更新说明）")
+    local full_notes = manifest.notes ~= "" and manifest.notes or _("（无更新说明）")
+    local notes = full_notes
     local note_chars = util.splitToChars(notes)
     if #note_chars > 220 then
         notes = table.concat(note_chars, "", 1, 220) .. "…"
@@ -1510,23 +1620,40 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
         display, PLUGIN_VERSION, date_block, #manifest.files,
         kbpages.humanSize(manifest.total_size), notes)
     local dlg
-    dlg = ConfirmBox:new{
-        text = text,
-        dismissable = false,
-        ok_text = _("立即更新"),
-        cancel_text = _("稍后"),
-        ok_callback = function()
-            kbsettings.setUpdateSkippedVersion("")
-            UIManager:nextTick(function()
-                self:runUpdate(res, on_back)
-            end)
-        end,
-        cancel_callback = function()
-            -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
-            -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
-            kbsettings.setUpdateSkippedVersion(display)
-            if on_back then UIManager:nextTick(on_back) end
-        end,
+    dlg = ButtonDialog:new{
+        title = T(_("发现新版本 v%1（当前 v%2）"), display, PLUGIN_VERSION),
+        buttons = {
+            { { text = text, enabled = false, callback = function() end } },
+            { {
+                text = _("查看完整更新说明"),
+                callback = function()
+                    UIManager:show(TextViewer:new{
+                        title = _("完整更新说明"),
+                        text = full_notes,
+                    })
+                end,
+            } },
+            {
+                {
+                    text = _("立即更新"),
+                    callback = function()
+                        kbsettings.setUpdateSkippedVersion("")
+                        UIManager:nextTick(function()
+                            self:runUpdate(res, on_back)
+                        end)
+                    end,
+                },
+                {
+                    text = _("稍后"),
+                    callback = function()
+                        -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
+                        -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
+                        kbsettings.setUpdateSkippedVersion(display)
+                        if on_back then UIManager:nextTick(on_back) end
+                    end,
+                },
+            },
+        },
     }
     self._dev_update_dialog = dlg
     UIManager:show(dlg)
@@ -1878,7 +2005,7 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         },
         {
             {
-                text = T(_("云同步：%1"), kbsettings.isCloudSyncConfigured() and _("已配置") or _("未配置")),
+                text = T(_("云同步目录：%1"), kbsettings.isCloudSyncConfigured() and _("已配置") or _("未配置")),
                 enabled = false,
                 callback = function() end,
             },
@@ -1940,9 +2067,9 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         },
         {
             {
-                text = T(_("封面大小：%1"), ({ small = _("小"), medium = _("中"), large = _("大") })[kbsettings.getCoverSize()] or _("中")),
+                text = T(_("封面大小：%1（点按切换）"), ({ small = _("小"), medium = _("中"), large = _("大") })[kbsettings.getCoverSize()] or _("中")),
                 callback = function()
-                    local order = { medium = "large", large = "small", small = "medium" }
+                    local order = { small = "medium", medium = "large", large = "small" }
                     kbsettings.setCoverSize(order[kbsettings.getCoverSize()] or "medium")
                     UIManager:broadcastEvent(Event:new("CoverSizeChanged"))
                     reopen_hub()
@@ -1954,9 +2081,9 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
                 text = (function()
                     local label = kbsettings.getPerfMode() == "smooth" and _("流畅") or _("省内存")
                     if kbsettings.getPerfModeSetting() == nil then
-                        return T(_("阅读性能：%1（默认）"), label)
+                        return T(_("阅读性能：%1（默认 · 点按切换）"), label)
                     end
-                    return T(_("阅读性能：%1"), label)
+                    return T(_("阅读性能：%1（点按切换）"), label)
                 end)(),
                 callback = function()
                     local next_mode = kbsettings.getPerfMode() == "saving" and "smooth" or "saving"
@@ -2085,7 +2212,7 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
     end
     buttons[#buttons + 1] = {
         {
-            text = T(_("界面语言：%1"), ui_language_label(kbsettings.getUILanguage())),
+            text = T(_("界面语言：%1…"), ui_language_label(kbsettings.getUILanguage())),
             callback = function()
                 kbpages.showSortDialog(_("界面语言"), {
                     { value = "auto", label = _("跟随 KOReader") },
