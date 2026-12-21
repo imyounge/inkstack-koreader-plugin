@@ -620,7 +620,6 @@ function kbpages.showLocalFallback(plugin, opts)
         item_table = items,
         view_mode = kbsettings.getViewMode(),
         enable_local_filter = #entries > 0,
-        force_filter_chip = #entries > 0,
         sort_text = (#entries > 0) and kbpages.sort_label(LOCAL_SORTS, sort_mode) or nil,
         sort_cb = (#entries > 0) and function()
             kbpages.showSortDialog(_("本机书籍排序"), LOCAL_SORTS, sort_mode, function(v)
@@ -3199,8 +3198,6 @@ function kbpages.showKavitaSearchResults(plugin, query, items, opts)
         item_table = items,
         view_mode = kbsettings.getViewMode(),
         search_text = _("搜索"),
-        force_search_chip = true,
-        force_filter_chip = true,
         search_cb = function()
             if guardOnlineAction("search") then
                 kbpages.openKavitaSearchDialog(plugin, q, grid)
@@ -3817,7 +3814,6 @@ showGenericFeed = function(plugin, feed_url, opts)
             filter_icon = "appbar.search",
             filter_cb = filter_cb,
             enable_local_filter = true,
-            force_filter_chip = true,
             view_text = kbpages.view_label(),
             view_cb = function()
                 kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
@@ -4461,7 +4457,6 @@ showWebdavDir = function(plugin, relpath, opts)
             filter_icon = "appbar.navigation",
             filter_cb = function() open_webdav_filter_dialog(plugin, rel, title, filter, grid) end,
             enable_local_filter = true,
-            force_filter_chip = true,
             view_text = kbpages.view_label(),
             view_cb = function()
                 kbsettings.setViewMode(kbsettings.getViewMode() == "list" and "grid" or "list")
@@ -5821,8 +5816,6 @@ function kbpages.showLibrary(plugin, parent_grid, library_item, libraries, initi
                     kbpages.openKavitaSearchDialog(plugin)
                 end
             end,
-            force_search_chip = true,
-            force_filter_chip = true,
             enable_local_filter = true,
             sort_text = kbpages.sort_label(sort_options, sort_mode),
             sort_cb = function()
