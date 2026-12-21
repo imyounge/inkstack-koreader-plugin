@@ -2062,6 +2062,10 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
                 callback = function()
                     kbsettings.setShowStatsHome(not kbsettings.getShowStatsHome())
                     reopen_hub()
+                    UIManager:show(InfoMessage:new{
+                        text = kbsettings.getShowStatsHome() and _("首页阅读概览已开启") or _("首页阅读概览已关闭"),
+                        timeout = 3,
+                    })
                 end,
             },
         },
