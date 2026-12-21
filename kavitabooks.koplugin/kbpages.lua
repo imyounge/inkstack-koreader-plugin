@@ -8,6 +8,7 @@ local ButtonDialog = require("ui/widget/buttondialog")
 local CenterContainer = require("ui/widget/container/centercontainer")
 local ConfirmBox = require("ui/widget/confirmbox")
 local Device = require("device")
+local Event = require("ui/event")
 local Font = require("ui/font")
 local FrameContainer = require("ui/widget/container/framecontainer")
 local Geom = require("ui/geometry")
@@ -212,6 +213,42 @@ function kbpages.closeAll()
         end
     end
     view_stack = {}
+end
+
+-- 根页离开选择框：× 与设备返回键共用（返回 KOReader / 退出 KOReader / 取消；点弹窗外部 = 取消）
+local leave_dialog = nil
+
+function kbpages.showLeaveDialog()
+    if leave_dialog then return true end
+    local dialog
+    local function close_dialog()
+        if leave_dialog == dialog then leave_dialog = nil end
+        if dialog then UIManager:close(dialog) end
+    end
+    dialog = ButtonDialog:new{
+        title = _("离开墨栈"),
+        buttons = {
+            { { text = _("返回 KOReader"), callback = function()
+                close_dialog()
+                kbpages.closeAll()
+                kbpages.clearReturnState()
+            end } },
+            { { text = _("退出 KOReader"), callback = function()
+                close_dialog()
+                kbpages.closeAll()
+                kbpages.clearReturnState()
+                -- 标准 KOReader 退出事件：确保 flush 与退出钩子执行（Android 上按平台标准行为可能回桌面）
+                UIManager:broadcastEvent(Event:new("Exit"))
+            end } },
+            { { text = _("取消"), callback = function() close_dialog() end } },
+        },
+        tap_close_callback = function()
+            if leave_dialog == dialog then leave_dialog = nil end
+        end,
+    }
+    leave_dialog = dialog
+    UIManager:show(dialog)
+    return true
 end
 
 local function forget(widget)
@@ -626,6 +663,7 @@ function kbpages.showLocalFallback(plugin, opts)
             UIManager:show(dialog)
         end,
         left_button_cb = function(g) kbpages.showOfflineMenu(plugin, g) end,
+        leave_cb = function() return kbpages.showLeaveDialog() end,
         close_cb = function(g)
             offline_probe_seq = offline_probe_seq + 1
             forget(g)
@@ -4005,6 +4043,7 @@ showGenericHome = function(plugin, opts)
             left_button_cb = function(g)
                 kbpages.showGenericHomeMenu(plugin, g)
             end,
+            leave_cb = function() return kbpages.showLeaveDialog() end,
             close_cb = function(g) forget(g) end,
         }
         remember(grid)
@@ -4603,6 +4642,7 @@ showWebdavHome = function(plugin, opts)
             left_button_cb = function(g)
                 kbpages.showWebdavHomeMenu(plugin, g)
             end,
+            leave_cb = function() return kbpages.showLeaveDialog() end,
             close_cb = function(g) forget(g) end,
         }
         remember(grid)
@@ -4984,6 +5024,7 @@ function kbpages.showHome(plugin, opts)
             left_button_cb = function(g)
                 kbpages.showHomeMenu(plugin, g)
             end,
+            leave_cb = function() return kbpages.showLeaveDialog() end,
             close_cb = function(g) forget(g) end,
         }
         remember(grid)

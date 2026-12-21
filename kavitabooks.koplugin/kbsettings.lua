@@ -640,6 +640,18 @@ function kbsettings.setReturnToBookshelf(on)
     get():flush()
 end
 
+-- 启动 KOReader 时自动进入墨栈书架（默认开；仅进程首次启动的 FileManager 生效，可在根页返回 KOReader）
+function kbsettings.getAutoOpenOnStartup()
+    local v = get():readSetting("auto_open_bookshelf_on_start")
+    if v == nil then return true end
+    return v and true or false
+end
+
+function kbsettings.setAutoOpenOnStartup(on)
+    get():saveSetting("auto_open_bookshelf_on_start", on and true or false)
+    get():flush()
+end
+
 -- 插件更新：打开书架时自动检查（默认开；仅提示，不自动覆盖文件）
 function kbsettings.getUpdateAutoCheck()
     local v = get():readSetting("update_auto_check")

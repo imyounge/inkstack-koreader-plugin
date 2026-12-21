@@ -121,6 +121,20 @@ function KavitaBooks:init()
     if self.ui.menu and self.ui.menu.registerToMainMenu then
         self.ui.menu:registerToMainMenu(self)
     end
+    -- 墨栈作为默认首页：KOReader 启动后的首个 FileManager 自动进入墨栈书架（每个进程一次）。
+    -- 直接打开文档走 ReaderUI，不会进入此分支；首次启动 QuickStart 走 ReaderUI，不抢层。
+    -- 根页选择「返回 KOReader」后本进程标记已置位，不再自动弹回插件；下次启动按设置重新判断。
+    if self.ui and not self.ui.document
+            and os.getenv("KAVITA_DEV_AUTOSHOW") ~= "1"
+            and not package.loaded["kavitabooks_startup_autoopen_done"]
+            and kbsettings.getAutoOpenOnStartup() then
+        package.loaded["kavitabooks_startup_autoopen_done"] = true
+        UIManager:nextTick(function()
+            if not kbsettings.getAutoOpenOnStartup() then return end
+            if not self.ui or self.ui.document then return end
+            self:showBookshelf()
+        end)
+    end
     -- 开发/自动化测试用：设置 KAVITA_DEV_AUTOSHOW=1 启动后自动打开书架（每个进程只触发一次，
     -- 避免打开书籍退出后 FileManager 重新初始化时再次触发测试序列）
     if os.getenv("KAVITA_DEV_AUTOSHOW") == "1" and not self.ui.document
@@ -1833,6 +1847,19 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
                     kbsettings.setToolbarSearch(not kbsettings.getToolbarSearch())
                     UIManager:broadcastEvent(Event:new("ToolbarSearchChanged"))
                     reopen_hub()
+                end,
+            },
+        },
+        {
+            {
+                text = T(_("启动时进入墨栈书架：%1"), kbsettings.getAutoOpenOnStartup() and _("开") or _("关")),
+                callback = function()
+                    kbsettings.setAutoOpenOnStartup(not kbsettings.getAutoOpenOnStartup())
+                    reopen_hub()
+                    UIManager:show(InfoMessage:new{
+                        text = _("启动时进入墨栈书架将在下次启动 KOReader 时生效"),
+                        timeout = 2.5,
+                    })
                 end,
             },
         },

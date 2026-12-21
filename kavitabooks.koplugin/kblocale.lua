@@ -611,5 +611,10 @@ local M = {
     ["设备内存：当前平台不可读取"] = "Device memory: unavailable on this platform",
     ["设备内存：可用 %1 MB / 共 %2 MB"] = "Device memory: %1 MB available / %2 MB total",
     ["设备内存：可用 %1 MB / 共 %2 MB · KOReader 进程 %3 MB"] = "Device memory: %1 MB available / %2 MB total · KOReader process %3 MB",
+    ["离开墨栈"] = "Leave InkStack",
+    ["返回 KOReader"] = "Back to KOReader",
+    ["退出 KOReader"] = "Exit KOReader",
+    ["启动时进入墨栈书架：%1"] = "Open InkStack bookshelf on startup: %1",
+    ["启动时进入墨栈书架将在下次启动 KOReader 时生效"] = "Opening InkStack bookshelf on startup will take effect next time KOReader starts",
 }
 return M

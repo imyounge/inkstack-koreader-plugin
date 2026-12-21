@@ -2675,10 +2675,16 @@ function KbScrollGrid:onLeftButtonTap()
 end
 
 function KbScrollGrid:onClose()
+    -- 根页离开守卫：× / 设备返回键先弹「离开墨栈」选择框，不直接关页；
+    -- 程序内 closeAll 等走 UIManager:close，不触发这里。
+    if self.leave_cb and self.leave_cb(self) then
+        return true
+    end
     UIManager:close(self)
     if self.close_cb then
         self.close_cb(self)
     end
+    return true
 end
 
 function KbScrollGrid:onCloseWidget()
