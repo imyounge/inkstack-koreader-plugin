@@ -39,6 +39,10 @@ local PLUGIN_VERSION = "0.1.5"
 -- 清单 version_code 单调递增，与 0.x 版本号数字无关；比较升级优先看该整数。
 local PLUGIN_VERSION_CODE = 8
 
+-- 提示时长口径：成功 / 轻提示 2–3s；错误 / 失败（带具体原因）≥6s
+local TIMEOUT_SUCCESS = 3
+local TIMEOUT_ERROR = 6
+
 local TAB_ICON_NAME = "kavita_bookshelf"
 
 -- 将自定义顶栏图标复制到 KOReader 数据目录的 icons/ 下（IconWidget 只从该目录和内置图标目录加载）
@@ -392,7 +396,30 @@ local function validate_connection(server, key)
     return nil
 end
 
--- 递归移动旧下载目录内容到新目录（同存储分区内 os.rename 即可；子目录连同 sidecar .sdr 一并迁移）
+-- 二进制分块复制单个文件；失败清理半成品，返回是否成功
+local function copy_file(src, dst)
+    local rf = io.open(src, "rb")
+    if not rf then return false end
+    local wf = io.open(dst, "wb")
+    if not wf then rf:close(); return false end
+    local ok = true
+    while true do
+        local chunk = rf:read(65536)
+        if not chunk then break end
+        if not wf:write(chunk) then ok = false; break end
+    end
+    wf:close()
+    rf:close()
+    if not ok then pcall(os.remove, dst); return false end
+    local rs = lfs.attributes(src, "size")
+    local ds = lfs.attributes(dst, "size")
+    if rs and ds and rs ~= ds then pcall(os.remove, dst); return false end
+    return true
+end
+
+-- 递归移动旧下载目录内容到新目录（子目录连同 sidecar .sdr 一并迁移）。
+-- 同分区 os.rename；跨分区 rename 失败回退「复制 + 删除源」；目标已存在先比对大小。
+-- 返回 moved, failed；失败文件保留在原目录，不静默丢失。
 local function move_dir_contents(old_dir, new_dir)
     if not old_dir or not new_dir or old_dir == new_dir then return 0, 0 end
     local moved, failed = 0, 0
@@ -413,7 +440,23 @@ local function move_dir_contents(old_dir, new_dir)
             failed = failed + f
             pcall(lfs.rmdir, src)
         elseif mode == "file" then
-            if os.rename(src, dst) then moved = moved + 1 else failed = failed + 1 end
+            local dst_mode = lfs.attributes(dst, "mode")
+            if dst_mode == "file" then
+                -- 目标已存在：大小一致视为已就位并删源；不一致计入 failed，保留源文件
+                local rs = lfs.attributes(src, "size")
+                local ds = lfs.attributes(dst, "size")
+                if rs and ds and rs == ds then
+                    pcall(os.remove, src); moved = moved + 1
+                else
+                    failed = failed + 1
+                end
+            elseif os.rename(src, dst) then
+                moved = moved + 1
+            elseif copy_file(src, dst) then
+                pcall(os.remove, src); moved = moved + 1
+            else
+                failed = failed + 1
+            end
         end
     end
     return moved, failed
@@ -529,7 +572,7 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
         if not ok then
             -- 探测失败：先回滚快照旧值，再留在表单提示错误；「取消」即放弃本次修改
             if on_probe_failed then on_probe_failed() end
-            UIManager:show(InfoMessage:new{ text = err, timeout = 4 })
+            UIManager:show(InfoMessage:new{ text = err, timeout = TIMEOUT_ERROR })
             return
         end
         on_success()
@@ -605,7 +648,7 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
             local key = trim(fields[2] or "")
             local verr = validate_connection(server, key)
             if verr then
-                UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
+                UIManager:show(InfoMessage:new{ text = verr, timeout = TIMEOUT_ERROR })
                 return
             end
             -- 探测前快照旧值：联网探测失败时回滚，避免坏地址落盘后「取消」无法撤销
@@ -659,7 +702,7 @@ function KavitaBooks:showBookSourceFieldsDialog(kind, on_back, opts)
         }
         local verr = kbsettings.validateBookSourceFields(kind, f)
         if verr then
-            UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
+            UIManager:show(InfoMessage:new{ text = verr, timeout = TIMEOUT_ERROR })
             return
         end
         -- 探测前快照旧值：联网探测失败时回滚，避免坏地址落盘后「取消」无法撤销
@@ -760,7 +803,7 @@ function KavitaBooks:showKosyncFieldsDialog(on_back, activate)
                         }
                         local verr = kbsettings.validateProgressFields("kosync", f)
                         if verr then
-                            UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
+                            UIManager:show(InfoMessage:new{ text = verr, timeout = TIMEOUT_ERROR })
                             return
                         end
                         kbsettings.setKosyncUrl(f.url)
@@ -783,7 +826,13 @@ end
 -- 显式填写的云同步地址优先；留空且开启复用时回退书源 WebDAV 的 url/user/password。
 function KavitaBooks:showCloudSyncDialog(on_saved, draft)
     -- 复用开关也随 draft 携带：只在点「保存」时统一落盘；「取消」不写任何状态
-    local reuse = (draft and draft.reuse ~= nil) and draft.reuse or kbsettings.getCloudSyncReuseWebdav()
+    -- 显式分支赋值：draft.reuse 为 false 时不能被外层 or 短路成持久化值
+    local reuse
+    if draft and draft.reuse ~= nil then
+        reuse = draft.reuse
+    else
+        reuse = kbsettings.getCloudSyncReuseWebdav()
+    end
     local url_val = draft and draft.url or kbsettings.getCloudSyncUrl()
     local user_val = draft and draft.username or kbsettings.getCloudSyncUsername()
     local pass_val = draft and draft.password or kbsettings.getCloudSyncPassword()
@@ -854,21 +903,21 @@ function KavitaBooks:showCloudSyncDialog(on_saved, draft)
                         }
                         if f.url ~= "" then
                             if #f.url > 2048 or f.url:find("[%s\"'<>]") then
-                                UIManager:show(InfoMessage:new{ text = _("云同步地址格式不正确"), timeout = 4 })
+                                UIManager:show(InfoMessage:new{ text = _("云同步地址格式不正确"), timeout = TIMEOUT_ERROR })
                                 return
                             end
                             local scheme = f.url:match("^(%a[%w+.-]*)://")
                             if scheme and scheme:lower() ~= "http" and scheme:lower() ~= "https" then
-                                UIManager:show(InfoMessage:new{ text = _("云同步地址仅支持 http:// 或 https://"), timeout = 4 })
+                                UIManager:show(InfoMessage:new{ text = _("云同步地址仅支持 http:// 或 https://"), timeout = TIMEOUT_ERROR })
                                 return
                             end
                         end
                         if f.username == "" and f.password ~= "" then
-                            UIManager:show(InfoMessage:new{ text = _("填写 WebDAV 密码时请同时填写用户名（无账号时两者留空）"), timeout = 4 })
+                            UIManager:show(InfoMessage:new{ text = _("填写 WebDAV 密码时请同时填写用户名（无账号时两者留空）"), timeout = TIMEOUT_ERROR })
                             return
                         end
                         if f.username ~= "" and f.password == "" then
-                            UIManager:show(InfoMessage:new{ text = _("请同时填写 WebDAV 密码（无账号时两者留空）"), timeout = 4 })
+                            UIManager:show(InfoMessage:new{ text = _("请同时填写 WebDAV 密码（无账号时两者留空）"), timeout = TIMEOUT_ERROR })
                             return
                         end
                         kbsettings.setCloudSyncReuseWebdav(reuse)
@@ -948,7 +997,7 @@ function KavitaBooks:showConnectionDialog(on_saved)
             picker = ButtonDialog:new{
                 title = _("选择进度源"),
                 buttons = {
-                    { { text = T(_("跟随书源 → %1"), kbsettings.getProgressTargetDescription()), callback = function() choose_progress("follow") end } },
+                    { { text = prog_text("follow", T(_("跟随书源 → %1"), kbsettings.getProgressTargetDescription())), callback = function() choose_progress("follow") end } },
                     { { text = prog_text("kosync", _("标准 kosync（KOReader 自带 Progress sync）")), callback = function() choose_progress("kosync") end } },
                     { { text = prog_text("off", _("关闭（仅本地）")), callback = function() choose_progress("off") end } },
                     { { text = _("关闭"), callback = function() UIManager:close(picker); open_hub() end } },
@@ -1060,7 +1109,7 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                         local dir = trim(fields[1] or "")
                         local verr = validate_download_dir(dir)
                         if verr then
-                            UIManager:show(InfoMessage:new{ text = verr, timeout = 4 })
+                            UIManager:show(InfoMessage:new{ text = verr, timeout = TIMEOUT_ERROR })
                             return
                         end
                         local new_eff = (dir == "") and kbsettings.getDefaultDownloadDir() or dir
@@ -1069,7 +1118,7 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                             if lfs.attributes(dir, "mode") ~= "directory" then
                                 UIManager:show(InfoMessage:new{
                                     text = _("无法创建下载目录：") .. dir,
-                                    timeout = 4,
+                                    timeout = TIMEOUT_ERROR,
                                 })
                                 return
                             end
@@ -1094,8 +1143,22 @@ function KavitaBooks:showDownloadDirDialog(on_saved)
                                         callback = function()
                                             UIManager:close(confirm)
                                             util.makePath(new_eff)
-                                            move_dir_contents(old_dir, new_eff)
-                                            proceed_save()
+                                            local moved, failed = move_dir_contents(old_dir, new_eff)
+                                            kbsettings.setDownloadDir(dir)
+                                            self:clearViewCaches()
+                                            UIManager:close(dialog)
+                                            if failed > 0 then
+                                                UIManager:show(InfoMessage:new{
+                                                    text = T(_("有 %1 个文件未能移动到新目录，旧文件仍保留在原目录"), failed),
+                                                    timeout = TIMEOUT_ERROR,
+                                                })
+                                            elseif moved > 0 then
+                                                UIManager:show(InfoMessage:new{
+                                                    text = T(_("已移动 %1 个文件"), moved),
+                                                    timeout = TIMEOUT_SUCCESS,
+                                                })
+                                            end
+                                            if on_saved then UIManager:nextTick(on_saved) end
                                         end,
                                     } },
                                     { {
@@ -1151,7 +1214,7 @@ function KavitaBooks:showShelfNameDialog(on_saved)
                         if #util.splitToChars(name) > 24 then
                             UIManager:show(InfoMessage:new{
                                 text = _("书架名称最多 24 个字"),
-                                timeout = 4,
+                                timeout = TIMEOUT_ERROR,
                             })
                             return
                         end
@@ -1209,7 +1272,7 @@ function KavitaBooks:showStatsGoalDialog(kind, on_saved)
                             if not n or n < 1 or n > (is_daily and 600 or 999) or n ~= math.floor(n) then
                                 UIManager:show(InfoMessage:new{
                                     text = is_daily and _("请输入 1–600 的整数，或留空不设目标") or _("请输入 1–999 的整数，或留空不设目标"),
-                                    timeout = 4,
+                                    timeout = TIMEOUT_ERROR,
                                 })
                                 return
                             end
@@ -1616,14 +1679,21 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
     end
     local date_text = manifest.published_at ~= "" and manifest.published_at:gsub("T", " "):sub(1, 16) or ""
     local date_block = date_text ~= "" and (T(_("发布时间：%1"), date_text) .. "\n") or ""
-    local text = T(_("发现新版本 v%1（当前 v%2）\n\n%3更新包：%4 个文件，约 %5\n\n更新内容：\n%6\n\n更新完成后需要重启 KOReader 生效；设置与已下载书籍不受影响。"),
-        display, PLUGIN_VERSION, date_block, #manifest.files,
-        kbpages.humanSize(manifest.total_size), notes)
-    local dlg
-    dlg = ButtonDialog:new{
+    -- 摘要正文不再重复标题里的版本号；长正文交给 TextViewer 稳定渲染，禁用按钮行不放多行文本
+    local summary = T(_("更新包：%1 个文件，约 %2\n\n%3更新内容：\n%4\n\n更新完成后需要重启 KOReader 生效；设置与已下载书籍不受影响。"),
+        #manifest.files, kbpages.humanSize(manifest.total_size), date_block, notes)
+    local function later()
+        -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
+        -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
+        kbsettings.setUpdateSkippedVersion(display)
+        if on_back then UIManager:nextTick(on_back) end
+    end
+    local viewer
+    viewer = TextViewer:new{
         title = T(_("发现新版本 v%1（当前 v%2）"), display, PLUGIN_VERSION),
-        buttons = {
-            { { text = text, enabled = false, callback = function() end } },
+        text = summary,
+        dismissable = false,
+        buttons_table = {
             { {
                 text = _("查看完整更新说明"),
                 callback = function()
@@ -1645,18 +1715,14 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
                 },
                 {
                     text = _("稍后"),
-                    callback = function()
-                        -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
-                        -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
-                        kbsettings.setUpdateSkippedVersion(display)
-                        if on_back then UIManager:nextTick(on_back) end
-                    end,
+                    callback = later,
                 },
             },
         },
+        close_callback = later,
     }
-    self._dev_update_dialog = dlg
-    UIManager:show(dlg)
+    self._dev_update_dialog = viewer
+    UIManager:show(viewer)
     if kbpages.waitEpdc then kbpages.waitEpdc() end
     UIManager:forceRePaint()
 end
@@ -1790,7 +1856,7 @@ function KavitaBooks:runUpdate(res, on_back)
             logger.warn("KavitaBooks: plugin update failed", err)
             UIManager:show(InfoMessage:new{
                 text = T(_("更新失败：%1"), tostring(err or _("未知错误"))),
-                timeout = 4,
+                timeout = TIMEOUT_ERROR,
             })
         end
         if on_back then UIManager:scheduleIn(3.2, function() on_back() end) end
