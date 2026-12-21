@@ -1841,7 +1841,17 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         orig_configured = kbsettings.isConfigured(),
     }
     local hub
+    local function remember_scroll()
+        if hub and type(hub.getScrolledOffset) == "function" then
+            local off = hub:getScrolledOffset()
+            if off and type(off.y) == "number" then
+                state.scroll_x = off.x or 0
+                state.scroll_y = off.y
+            end
+        end
+    end
     local function close_hub()
+        remember_scroll()
         if hub then UIManager:close(hub) end
     end
     local function reopen_hub()
@@ -2133,6 +2143,9 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         title = T(_("%1设置"), kbsettings.getShelfName()),
         buttons = buttons,
     }
+    if state.scroll_y and state.scroll_y > 0 then
+        hub:setScrolledOffset({ x = state.scroll_x or 0, y = state.scroll_y })
+    end
     UIManager:show(hub)
 end
 
