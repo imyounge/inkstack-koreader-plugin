@@ -2979,6 +2979,10 @@ local function compare_entries(a, b, mode)
         return cmp_num(a._progress, b._progress, true)
     end
     -- 默认：智能排序（已下载 + 最近阅读优先，其次按对应时间/书名）
+    -- 系列页「在读/下一话」卷册显式置顶（不依赖下载状态），与排序弹窗说明一致，进入系列页首屏即可见
+    local ca = a.book and a.book.is_continue
+    local cb = b.book and b.book.is_continue
+    if ca ~= cb then return ca and -1 or 1 end
     local ta, tb = smart_tier(a), smart_tier(b)
     if ta ~= tb then return ta < tb and -1 or 1 end
     local r
