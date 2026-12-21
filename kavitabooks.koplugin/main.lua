@@ -1682,7 +1682,12 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
     -- 摘要正文不再重复标题里的版本号；长正文交给 TextViewer 稳定渲染，禁用按钮行不放多行文本
     local summary = T(_("更新包：%1 个文件，约 %2\n\n%3更新内容：\n%4\n\n更新完成后需要重启 KOReader 生效；设置与已下载书籍不受影响。"),
         #manifest.files, kbpages.humanSize(manifest.total_size), date_block, notes)
+    -- 一次性守卫：立即更新 / 稍后 / 点外部关闭 / 返回 四条路径各自只执行一次，
+    -- 避免更新开始后 viewer 关闭又记 skipped 版本并二次 on_back
+    local started = false
     local function later()
+        if started then return end
+        started = true
         -- 记录「稍后」的版本（优先 version_name，Nightly 每个构建都可单独提示），
         -- 自动检查不再对同一版本反复弹窗；手动检查仍会提示
         kbsettings.setUpdateSkippedVersion(display)
@@ -1707,7 +1712,10 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
                 {
                     text = _("立即更新"),
                     callback = function()
+                        if started then return end
+                        started = true
                         kbsettings.setUpdateSkippedVersion("")
+                        UIManager:close(viewer)
                         UIManager:nextTick(function()
                             self:runUpdate(res, on_back)
                         end)
@@ -1715,7 +1723,10 @@ function KavitaBooks:showUpdateResultDialog(res, on_back)
                 },
                 {
                     text = _("稍后"),
-                    callback = later,
+                    callback = function()
+                        UIManager:close(viewer)
+                        later()
+                    end,
                 },
             },
         },

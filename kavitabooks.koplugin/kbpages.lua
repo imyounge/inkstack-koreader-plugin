@@ -3963,7 +3963,7 @@ showGenericFeed = function(plugin, feed_url, opts)
                         if #new_items == 0 then
                             UIManager:show(InfoMessage:new{
                                 text = T(_("加载失败：%1"), nerr or _("未知错误")),
-                                timeout = 4,
+                                timeout = TIMEOUT_ERROR,
                             })
                             return nil
                         end
@@ -4050,63 +4050,54 @@ function kbpages.showGenericHomeMenu(plugin, grid)
         kbpages.closeAll()
         showGenericHome(plugin)
     end
-    local buttons = source_menu_buttons({
-            unpack(refresh_rows(plugin, dialog, grid, reload_home)),
-            {
-                {
-                    text = _("过滤当前列表…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("云同步目录…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        enterCloudImport(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("阅读统计与目标…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        kbpages.showStats(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("设置…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showSettingsDialog(function()
-                            kbpages.closeAll()
-                            kbpages.openBookshelf(plugin)
-                        end)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("同步说明…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showKosyncHelp()
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("关闭"),
-                    callback = function() UIManager:close(dialog) end,
-                },
-            },
-        }, grid)
+    local rows = {}
+    -- 逐项追加：refresh_rows 非末位展开会被截断，不能用 { unpack(...), ... }
+    for _, r in ipairs(refresh_rows(plugin, dialog, grid, reload_home)) do
+        rows[#rows + 1] = r
+    end
+    rows[#rows + 1] = { {
+        text = _("过滤当前列表…"),
+        callback = function()
+            UIManager:close(dialog)
+            if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("云同步目录…"),
+        callback = function()
+            UIManager:close(dialog)
+            enterCloudImport(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("阅读统计与目标…"),
+        callback = function()
+            UIManager:close(dialog)
+            kbpages.showStats(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("设置…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showSettingsDialog(function()
+                kbpages.closeAll()
+                kbpages.openBookshelf(plugin)
+            end)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("同步说明…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showKosyncHelp()
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("关闭"),
+        callback = function() UIManager:close(dialog) end,
+    } }
+    local buttons = source_menu_buttons(rows, grid)
     dialog = ButtonDialog:new{
         title = T(_("%1 · 数据源：通用 OPDS"), kbsettings.getShelfName()),
         buttons = buttons,
@@ -4735,63 +4726,54 @@ function kbpages.showWebdavHomeMenu(plugin, grid)
         kbpages.closeAll()
         showWebdavHome(plugin)
     end
-    local buttons = source_menu_buttons({
-            unpack(refresh_rows(plugin, dialog, grid, reload_home)),
-            {
-                {
-                    text = _("过滤当前列表…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("云同步目录…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        enterCloudImport(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("阅读统计与目标…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        kbpages.showStats(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("设置…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showSettingsDialog(function()
-                            kbpages.closeAll()
-                            kbpages.openBookshelf(plugin)
-                        end)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("同步说明…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showKosyncHelp()
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("关闭"),
-                    callback = function() UIManager:close(dialog) end,
-                },
-            },
-        }, grid)
+    local rows = {}
+    -- 逐项追加：refresh_rows 非末位展开会被截断，不能用 { unpack(...), ... }
+    for _, r in ipairs(refresh_rows(plugin, dialog, grid, reload_home)) do
+        rows[#rows + 1] = r
+    end
+    rows[#rows + 1] = { {
+        text = _("过滤当前列表…"),
+        callback = function()
+            UIManager:close(dialog)
+            if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("云同步目录…"),
+        callback = function()
+            UIManager:close(dialog)
+            enterCloudImport(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("阅读统计与目标…"),
+        callback = function()
+            UIManager:close(dialog)
+            kbpages.showStats(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("设置…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showSettingsDialog(function()
+                kbpages.closeAll()
+                kbpages.openBookshelf(plugin)
+            end)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("同步说明…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showKosyncHelp()
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("关闭"),
+        callback = function() UIManager:close(dialog) end,
+    } }
+    local buttons = source_menu_buttons(rows, grid)
     dialog = ButtonDialog:new{
         title = T(_("%1 · 数据源：WebDAV"), kbsettings.getShelfName()),
         buttons = buttons,
@@ -5744,74 +5726,63 @@ function kbpages.showHomeMenu(plugin, grid)
         kbpages.showHome(plugin)
     end
     local src = kbpages._home_cache and kbpages._home_cache.source or kbapi.mode_name()
-    local buttons = source_menu_buttons({
-            unpack(refresh_rows(plugin, dialog, grid, reload_home)),
-            {
-                {
-                    text = _("搜索…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        if guardOnlineAction("search") then
-                            kbpages.openKavitaSearchDialog(plugin)
-                        end
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("过滤当前列表…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("云同步目录…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        enterCloudImport(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("阅读统计与目标…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        kbpages.showStats(plugin)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("设置…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showSettingsDialog(function()
-                            kbpages.closeAll()
-                            kbpages.openBookshelf(plugin)
-                        end)
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("同步说明…"),
-                    callback = function()
-                        UIManager:close(dialog)
-                        plugin:showKosyncHelp()
-                    end,
-                },
-            },
-            {
-                {
-                    text = _("关闭"),
-                    callback = function() UIManager:close(dialog) end,
-                },
-            },
-        }, grid)
+    local rows = {}
+    -- 逐项追加：refresh_rows 非末位展开会被截断，不能用 { unpack(...), ... }
+    for _, r in ipairs(refresh_rows(plugin, dialog, grid, reload_home)) do
+        rows[#rows + 1] = r
+    end
+    rows[#rows + 1] = { {
+        text = _("搜索…"),
+        callback = function()
+            UIManager:close(dialog)
+            if guardOnlineAction("search") then
+                kbpages.openKavitaSearchDialog(plugin)
+            end
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("过滤当前列表…"),
+        callback = function()
+            UIManager:close(dialog)
+            if grid and grid.openLocalFilterDialog then grid:openLocalFilterDialog() end
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("云同步目录…"),
+        callback = function()
+            UIManager:close(dialog)
+            enterCloudImport(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("阅读统计与目标…"),
+        callback = function()
+            UIManager:close(dialog)
+            kbpages.showStats(plugin)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("设置…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showSettingsDialog(function()
+                kbpages.closeAll()
+                kbpages.openBookshelf(plugin)
+            end)
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("同步说明…"),
+        callback = function()
+            UIManager:close(dialog)
+            plugin:showKosyncHelp()
+        end,
+    } }
+    rows[#rows + 1] = { {
+        text = _("关闭"),
+        callback = function() UIManager:close(dialog) end,
+    } }
+    local buttons = source_menu_buttons(rows, grid)
     dialog = ButtonDialog:new{
         title = T(_("%1 · 数据源：%2"), kbsettings.getShelfName(), src),
         buttons = buttons,
@@ -5926,7 +5897,7 @@ function kbpages.showLibrary(plugin, parent_grid, library_item, libraries, initi
                 if not f then
                     UIManager:show(InfoMessage:new{
                         text = T(_("加载失败：%1"), e or _("未知错误")),
-                        timeout = 4,
+                        timeout = TIMEOUT_ERROR,
                     })
                     return nil
                 end
