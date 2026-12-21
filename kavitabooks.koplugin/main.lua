@@ -1893,6 +1893,34 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         },
     }
     buttons[#buttons + 1] = group_header(_("关于与说明"))
+    -- 界面语言：默认跟随 KOReader（Android 上随系统语言）；也可手动指定简体中文 / English（重启 KOReader 生效）
+    local function ui_language_label(v)
+        if v == "zh" then return "简体中文" end
+        if v == "en" then return "English" end
+        return _("跟随 KOReader")
+    end
+    buttons[#buttons + 1] = {
+        {
+            text = T(_("界面语言：%1"), ui_language_label(kbsettings.getUILanguage())),
+            callback = function()
+                kbpages.showSortDialog(_("界面语言"), {
+                    { value = "auto", label = _("跟随 KOReader") },
+                    { value = "zh", label = "简体中文" },
+                    { value = "en", label = "English" },
+                }, kbsettings.getUILanguage(), function(v)
+                    if v == kbsettings.getUILanguage() then return end
+                    kbsettings.setUILanguage(v)
+                    reopen_hub()
+                    local msg = _("重启 KOReader 后界面语言生效。")
+                    if UIManager.askForRestart then
+                        UIManager:askForRestart(msg)
+                    else
+                        UIManager:show(InfoMessage:new{ text = msg, timeout = 3 })
+                    end
+                end)
+            end,
+        },
+    }
     buttons[#buttons + 1] = {
         {
             text = _("安全说明 / 关于…"),

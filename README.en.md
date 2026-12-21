@@ -18,7 +18,7 @@ InkStack puts browse → download → read → continue into one KOReader plugin
 
 ## Highlights
 
-- **Bilingual UI**: follows the system language — Chinese on Chinese systems, English on other systems.
+- **Bilingual UI**: follows the KOReader UI language by default (on Android it follows the system language) — Chinese for Chinese, English otherwise; you can also pick 简体中文 / English manually in Settings → Interface language (restart KOReader to apply).
 - **Three book sources**: Kavita preset, generic OPDS, WebDAV — each becomes a cover bookshelf out of the box.
 - **Three progress sources**: follow source, standard kosync, off (local only); WebDAV sources get the built-in WebDAV progress file protocol v1.
 - **Tap to read**: tap a volume to download and open it; download progress, cancel, integrity checks and failure cleanup included; leaving a book returns to the shelf at the same page and scroll position.
