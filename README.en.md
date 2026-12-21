@@ -24,6 +24,7 @@ InkStack puts browse → download → read → continue into one KOReader plugin
 - **Tap to read**: tap a volume to download and open it; download progress, cancel, integrity checks and failure cleanup included; leaving a book returns to the shelf at the same page and scroll position.
 - **Offline-first opening**: without a network, opening the plugin neither forces connectivity nor shows a blocking error; it lists books already downloaded on the device, with an offline notice and “Retry connection”. Once the network is back it returns to the online shelf automatically or on retry; online-only features (remote browsing, search, cloud import, progress sync, update check) show a notice offline, while local reading, settings, statistics and on-device book management keep working.
 - **Shelf experience**: grid / list views, Recent reading / Recently added on the home screen, custom library order, per-page sort modes that are remembered, search and filters.
+- **Two profiles — Save memory / Smooth**: grid and list views virtualize rows around the viewport and keep covers within a memory budget with prefetching, so small scrolls no longer unload and reload covers. Settings → Reading performance switches between “Save memory” (default on e-ink, tighter cover budget) and “Smooth” (default on desktop, larger mount/prefetch window and cover budget, higher memory use); the first run picks a default from device type and total memory. The settings page also shows read-only device memory info (available / total and KOReader process RSS where `/proc` is available).
 - **At-a-glance state**: reading progress and cloud badges on covers and lists (not downloaded / downloaded / downloaded volume count).
 - **Keep reading next**: reaching the end of a volume offers “Read next volume / Exit”; the next volume follows series order and is downloaded first if needed.
 - **Cloud sync folder**: browse books under `kavita-books-sync/books/` right in KOReader, verify local state by docHash, and download-and-open in one tap (interoperable with the Android client).
@@ -91,6 +92,7 @@ Switching sources does not affect books already downloaded on the device.
 
 - Download folder, bookshelf title (default “我的书架” / My Bookshelf)
 - View mode (grid / list), sorting, library order
+- Reading performance: Save memory / Smooth profiles (auto default on first run, switchable manually; read-only device memory info shown below)
 - Reading statistics and optional goals (leave blank or 0 to turn off), home-screen overview toggle
 - Return to shelf after closing a book
 - Local storage: clear downloads, cover cache and leftover temp files

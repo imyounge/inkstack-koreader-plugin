@@ -1804,6 +1804,30 @@ function KavitaBooks:showSettingsDialog(on_saved, state)
         },
         {
             {
+                text = (function()
+                    local label = kbsettings.getPerfMode() == "smooth" and _("流畅") or _("省内存")
+                    if kbsettings.getPerfModeSetting() == nil then
+                        return T(_("阅读性能：%1（默认）"), label)
+                    end
+                    return T(_("阅读性能：%1"), label)
+                end)(),
+                callback = function()
+                    local next_mode = kbsettings.getPerfMode() == "saving" and "smooth" or "saving"
+                    kbsettings.setPerfMode(next_mode)
+                    UIManager:broadcastEvent(Event:new("PerfModeChanged"))
+                    reopen_hub()
+                end,
+            },
+        },
+        {
+            {
+                text = kbsettings.getMemoryInfoLabel(),
+                enabled = false,
+                callback = function() end,
+            },
+        },
+        {
+            {
                 text = T(_("工具栏显示搜索与过滤：%1"), kbsettings.getToolbarSearch() and _("开") or _("关")),
                 callback = function()
                     kbsettings.setToolbarSearch(not kbsettings.getToolbarSearch())
