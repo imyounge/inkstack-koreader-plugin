@@ -1381,6 +1381,106 @@ function kbpages.handleDocumentClosed(closed_file)
     UIManager:scheduleIn(0.4, function() check(20) end)
 end
 
+--[[--
+关书后重建的 FileManager 上，在首帧绘制前直接恢复书架快照，避免 0.4s 兜底期间露出底层文件管理器。
+与 handleDocumentClosed 的 0.4s 延迟轮询互为兜底：新路径先清 return_state 后，旧回调因 return_state ~= st 自动 no-op。
+--]]
+local fm_schedule_fallback
+local fm_restore_check
+
+-- 当前 plugin 是否仍是有效 FileManager（未转 ReaderUI、未退出/关闭中），口径同 main.lua startup_bookshelf_allowed
+local function fm_restore_state_valid(plugin)
+    if not plugin or not plugin.ui or plugin.ui.document then return false end
+    local ok_fm, FM = pcall(require, "apps/filemanager/filemanager")
+    local fm = ok_fm and FM and FM.instance
+    if not fm or fm ~= plugin.ui then return false end
+    if fm.tearing_down or fm._closing then return false end
+    return true
+end
+
+-- 是否仍有活动 ReaderUI（文档内部重载/切换中）：此时保留返回状态，不触发恢复
+local function fm_reader_active()
+    local ok_rui, RUI = pcall(require, "apps/reader/readerui")
+    return ok_rui and RUI and RUI.instance and RUI.instance.document and true or false
+end
+
+-- FileManager 顶层是否被弹窗/菜单挡住（口径同 handleDocumentClosed：顶层非 plugin.ui / homescreen / 墨栈网格）
+local function fm_top_blocked(plugin)
+    local stack = UIManager._window_stack
+    local top = type(stack) == "table" and stack[#stack] and stack[#stack].widget
+    if not top then return false end
+    if top == plugin.ui then return false end
+    if top.name == "homescreen" or top.name == "kavita_scroll_grid" then return false end
+    return true
+end
+
+-- 执行恢复：清返回状态与对应会话，按快照重建页面栈
+local function fm_do_restore(plugin, st)
+    local snap = st.snapshot or {}
+    logger.info("KavitaBooks: restoring bookshelf on filemanager init, views=" .. tostring(#snap), describe_snapshot(snap))
+    return_state = nil
+    if not st.file or (reading_session and reading_session.path == st.file) then
+        reading_session = nil
+    end
+    local ok, err = pcall(function()
+        if #snap == 0 then
+            -- 无页面快照：按当前书源重新进书架，不强行拉 Kavita 首页（口径同 handleDocumentClosed）
+            kbpages.openBookshelf(plugin)
+        else
+            restore_view_stack(plugin, snap, 1)
+        end
+    end)
+    if not ok then
+        logger.warn("KavitaBooks: restore bookshelf failed", tostring(err))
+    end
+end
+
+-- 兜底调度：handleDocumentClosed 尚未执行（closed_seq == 0）时，自行补一次延迟检查，避免恢复永远丢失
+function fm_schedule_fallback(plugin, st)
+    if (st.closed_seq or 0) > 0 then return end
+    if st.fm_fallback_scheduled then return end
+    st.fm_fallback_scheduled = true
+    UIManager:scheduleIn(0.4, function()
+        if return_state ~= st then return end
+        fm_restore_check(plugin, st)
+    end)
+end
+
+-- nextTick 与兜底共用的检查入口：条件不满足时不清状态，交由兜底轮询
+function fm_restore_check(plugin, st)
+    if return_state ~= st then return end
+    if fm_reader_active() then
+        -- 文档内部重载/切换：保留返回状态等待真正退出
+        fm_schedule_fallback(plugin, st)
+        return
+    end
+    if not fm_restore_state_valid(plugin) then
+        fm_schedule_fallback(plugin, st)
+        return
+    end
+    if fm_top_blocked(plugin) then
+        -- 顶层有弹窗/菜单（如「退出 KOReader?」确认框）：先不恢复，等其处理完
+        fm_schedule_fallback(plugin, st)
+        return
+    end
+    fm_do_restore(plugin, st)
+end
+
+-- FileManager 插件 init 时调用：检测到待恢复的返回状态并已安排 nextTick 首帧前恢复则返回 true，否则 false
+function kbpages.onFileManagerPluginInit(plugin)
+    if not kbsettings.getReturnToBookshelf() then return false end
+    local st = return_state
+    if not st or not st.opened then return false end
+    if fm_reader_active() then return false end
+    if st.fm_restore_scheduled then return false end
+    st.fm_restore_scheduled = true
+    local captured = st
+    UIManager:nextTick(function()
+        fm_restore_check(plugin, captured)
+    end)
+    return true
+end
+
 local function next_chapter_info(session)
     local books = session and session.books or {}
     local idx = tonumber(session and session.index) or 0

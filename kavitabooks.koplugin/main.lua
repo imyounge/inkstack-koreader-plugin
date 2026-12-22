@@ -172,10 +172,18 @@ function KavitaBooks:init()
     if self.ui.menu and self.ui.menu.registerToMainMenu then
         self.ui.menu:registerToMainMenu(self)
     end
+    -- 关书后重建的 FileManager：若有待恢复的书架快照，在首帧前直接恢复（避免闪现 KOReader 文件管理器）。
+    -- 返回 true 表示新路径已接管恢复，本次 init 不再走「启动自动进入墨栈书架」分支，防止重复打开/覆盖。
+    local fm_restoring = false
+    if self.ui and not self.ui.document then
+        local ok_rest, rest = pcall(function() return kbpages.onFileManagerPluginInit(self) end)
+        fm_restoring = ok_rest and rest or false
+    end
     -- 墨栈作为默认首页：KOReader 启动后的首个 FileManager 自动进入墨栈书架（每个进程一次）。
     -- 直接打开文档走 ReaderUI，不会进入此分支；首次启动 QuickStart 走 ReaderUI，不抢层。
     -- 根页选择「返回 KOReader」后本进程标记已置位，不再自动弹回插件；下次启动按设置重新判断。
     if self.ui and not self.ui.document
+            and not fm_restoring
             and os.getenv("KAVITA_DEV_AUTOSHOW") ~= "1"
             and not package.loaded["kavitabooks_startup_autoopen_done"]
             and kbsettings.getAutoOpenOnStartup() then
