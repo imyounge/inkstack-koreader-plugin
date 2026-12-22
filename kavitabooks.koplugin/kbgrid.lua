@@ -440,18 +440,12 @@ function KbCell:buildCheckbox(selected)
     return make_check_widget(selected, check_diameter())
 end
 
-function KbCell:buildProgressWidget(info)
+function KbCell:buildProgressWidget(info, bar_only)
     info = info or self.progress_info or {}
-    local fs = math.max(11, math.floor((self.menu.title_font_size or 18) * 0.72))
-    -- 通栏贴底：白块宽度 = 封面内宽（bar_w + 左右 padding = inner_cover_w），不再比封面窄、不留缝
     local pad = px(3)
+    -- 通栏贴底：白块宽度 = 封面内宽（bar_w + 左右 padding = inner_cover_w），不再比封面窄、不留缝
     local bar_w = math.max(20, self.inner_cover_w - 2 * pad)
     local bar_h = math.max(4, px(4))
-    local label = TextWidget:new{
-        text = truncate_to_width(info.text or "", fs, bar_w, true),
-        face = Font:getFace("cfont", fs),
-        bold = true,
-    }
     local bar = ProgressWidget:new{
         width = bar_w, height = bar_h,
         margin_h = 1, margin_v = 1, radius = math.floor(bar_h / 2), bordersize = 1,
@@ -460,12 +454,21 @@ function KbCell:buildProgressWidget(info)
         fillcolor = Blitbuffer.COLOR_BLACK,
         percentage = info.ratio or 0,
     }
-    local vg = VerticalGroup:new{ align = "center", label, VerticalSpan:new{ width = px(2) }, bar }
+    local content = bar
+    if not bar_only then
+        local fs = math.max(11, math.floor((self.menu.title_font_size or 18) * 0.72))
+        local label = TextWidget:new{
+            text = truncate_to_width(info.text or "", fs, bar_w, true),
+            face = Font:getFace("cfont", fs),
+            bold = true,
+        }
+        content = VerticalGroup:new{ align = "center", label, VerticalSpan:new{ width = px(2) }, bar }
+    end
     return FrameContainer:new{
         bordersize = 0, margin = 0,
         padding_top = pad, padding_bottom = pad, padding_left = pad, padding_right = pad,
         background = Blitbuffer.COLOR_WHITE,
-        vg,
+        content,
     }
 end
 
@@ -596,12 +599,12 @@ function KbCell:refreshOverlays()
     local items = {
         { widget = self.base_cover, ax = "center", ay = "center" },
     }
-    -- 下载进度优先显示；空闲时仅网格模式在封面底部展示阅读进度（列表模式用文字区的进度条）
+    -- 下载进度优先显示（叠层可带文字）；空闲时仅网格模式在封面底部展示阅读进度纯细条（列表模式用文字区的进度条 + 文字）
     -- 白底黑字，墨水屏安全，不用渐变蒙层
     if self.progress_info then
         items[#items + 1] = { widget = self:buildProgressWidget(self.progress_info), ax = "center", ay = "bottom", dy = 0 }
     elseif self.read_info and self.menu.view_mode ~= "list" then
-        items[#items + 1] = { widget = self:buildProgressWidget(self.read_info), ax = "center", ay = "bottom", dy = 0 }
+        items[#items + 1] = { widget = self:buildProgressWidget(self.read_info, true), ax = "center", ay = "bottom", dy = 0 }
     end
     local count = self.entry.local_count or 0
     if (self.entry.kind == "series" or self.entry.kind == "book")
@@ -851,8 +854,8 @@ local function build_kavita_toolbar(width, opts)
             left[#left + 1] = make_chip(compact and "" or (opts.local_filter_text or _("本地过滤")), false, opts.local_filter_cb, "edit", filter_extra)
         end
         if opts.view_cb then
-            -- 图标显示「目标视图」：当前列表时提示切到网格（column.three），当前网格时提示切到列表（column.one）
-            local view_icon = (opts.view_mode == "list") and "column.three" or "column.one"
+            -- 图标显示「当前视图」：网格用 column.three，列表用 column.one
+            local view_icon = (opts.view_mode == "list") and "column.one" or "column.three"
             right[#right + 1] = make_chip(compact and "" or (opts.view_text or ""), false, opts.view_cb, view_icon)
         end
         if opts.selection_mode then

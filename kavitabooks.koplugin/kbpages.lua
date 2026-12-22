@@ -3245,8 +3245,8 @@ function kbpages.sort_label(options, value)
 end
 
 function kbpages.view_label()
-    -- 文案显示目标态，与工具栏「目标视图」图标一致
-    return kbsettings.getViewMode() == "list" and ("→ " .. _("网格")) or ("→ " .. _("列表"))
+    -- 文案显示当前视图（网格 / 列表），工具栏图标与之对应
+    return kbsettings.getViewMode() == "list" and _("列表") or _("网格")
 end
 
 function kbpages.showSortDialog(title, options, current, on_select, note)
