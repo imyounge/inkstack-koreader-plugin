@@ -9,10 +9,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
 </p>
 
-- **下载分发站**：[inkstack-koreader-releases Pages](https://imyounge.github.io/inkstack-koreader-releases/)（稳定版与 Nightly 安装包、在线更新清单）
-- **源码与历史版本**：[GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
-- **最低版本**：标称 KOReader `v2020.01`；建议在近期 KOReader 版本上使用（旧版图标/布局可能回退）
-
 ## 项目介绍
 
 墨栈 InkStack 是 KOReader 的书库前端插件：把 Kavita、通用 OPDS 1.x 和 WebDAV 目录统一成带封面的书架，在 KOReader 内完成「浏览 → 下载 → 阅读 → 接着读」，并与 InkStack Android 客户端共享云端导入目录和阅读进度。
@@ -49,6 +45,8 @@
 - **省内存**：阅读性能可选「省内存 / 流畅」两档（墨水屏默认省内存，桌面等非墨水屏默认流畅）；两档都保留单元格虚拟化、列表缓存与封面懒加载，省内存档进一步收紧挂载窗口和封面缓存预算。
 
 ## 安装
+
+> 要求 KOReader `v2020.01` 及以上；建议使用近期版本（旧版图标/布局可能回退）。
 
 ### 方式 A：手动安装（推荐新手）
 

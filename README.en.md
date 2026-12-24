@@ -9,10 +9,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
 </p>
 
-- **Download site (Pages)**: [inkstack-koreader-releases](https://imyounge.github.io/inkstack-koreader-releases/) (Stable & Nightly zips and update manifests)
-- **Source & version history**: [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
-- **Minimum version**: nominally KOReader `v2020.01`; a recent KOReader build is recommended for best icon/layout rendering
-
 ## Introduction
 
 InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generic OPDS 1.x and WebDAV folders into one cover-based shelf, so you can browse, download, read and resume right inside KOReader. It also shares the cloud import folder and reading-progress conventions with InkStack for Android.
@@ -49,6 +45,8 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 - **Memory-friendly**: Performance mode "Memory-saving / Smooth" (e-ink devices default to Memory-saving, desktops and other non-e-ink devices to Smooth). Both keep cell virtualization, list caching and lazy cover loading; Memory-saving tightens the mount window and cover cache budget further.
 
 ## Installation
+
+> Requires KOReader `v2020.01` or later; a recent build is recommended for best icon/layout rendering.
 
 ### Option A: Manual (recommended)
 
