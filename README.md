@@ -57,13 +57,80 @@
 
 </details>
 
-## 兼容性与已知限制
+## 安装
 
-- **平台**：面向桌面（macOS / Windows / Linux）、Android 与越狱 Kindle 上的 KOReader 设计；KOReader 的 iOS / Kobo 版本未在全部真机上逐一验证，界面缩放与字体以实机为准。
-- 通用 OPDS 的兼容程度取决于服务端实现，请按自己的服务测试。
-- Kavita REST 不可用时退回纯 OPDS 本地排序，大库首次加载较慢；中文标题 A→Z 按 UTF-8 字节序排序，不支持拼音。
-- 阅读统计只统计通过本插件打开的书籍，数据仅保存在本机，不与其它端自动同步。
-- 自更新只替换清单中列出的文件，不删除旧版残留的多余文件；若更新后异常，用最新稳定版 zip 覆盖插件目录即可。
+### 方式 A：手动安装（推荐新手）
+
+1. 下载稳定版 zip：[kavitabooks-koreader-plugin.zip](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip)（也可从 [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) 下载）。
+2. 解压后得到 `kavitabooks.koplugin` 目录，整个放进 KOReader 的 `plugins/` 目录（覆盖同名旧目录；macOS 通常在 `~/Library/Application Support/koreader/plugins/`，Android 通常在 `/sdcard/koreader/plugins/`，其它设备为 KOReader 数据目录下的 `plugins/`）。
+3. 重启 KOReader，在文件管理器顶部菜单点**书架图标**（三本错落叠书 + 右下朱砂小方印，位于「搜索」与「主菜单」之间；旧版 KOReader 回退为「搜索」标签页里的书架入口，名称为当前书架名）。首次打开且尚未配置书源时会进入连接设置页，按提示填好书源即可进入书架；之后默认启动直达墨栈书架。
+
+> 覆盖安装只替换插件程序文件，不会删除 `settings/kavitabooks.lua` 设置、阅读进度或已下载书籍；若手动整理目录，建议先备份旧插件目录。
+
+### 方式 B：交给 AI 一键安装（Skill）
+
+把下面这段提示词发给你电脑或设备上的 AI 助手：
+
+```text
+请读取并严格按这份安装说明帮我安装 KOReader 插件：
+https://raw.githubusercontent.com/imyounge/inkstack-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md
+先只读检查环境，向我展示将写入的目录和计划后再执行，不要改动我现有的 KOReader 配置。
+```
+
+Skill 源文件：[skills/install-kavita-books-koreader/SKILL.md](skills/install-kavita-books-koreader/SKILL.md)（目录名 `install-kavita-books-koreader` 为历史保留名）。Skill 只从官方更新清单下载并逐个校验 SHA-256，会备份旧版插件目录并验证安装结果，不改动你的设置、书籍或其他插件。
+
+## 使用与设置
+
+入口：KOReader 文件管理器顶部的书架图标，或书架左上 `≡` → **设置**。插件不内置任何服务器地址，首次使用需按页面提示填写书源。
+
+### 基本流程
+
+1. **配置书源**：首次打开进入连接设置页；之后可在 设置 → 编辑连接… 修改书源与进度源。
+2. **浏览书架**：封面网格 / 列表切换；顶部可筛选资料库、智能排序、搜索与本地过滤；点系列进入卷册列表。
+3. **点开即读**：点卷册自动下载并用 KOReader 打开；退出书籍后回到原书架位置。
+4. **多端续读**：在 WebDAV 书源下浏览 `kavita-books-sync/books/`，下载其它端上传的 EPUB / PDF / CBZ；进度按所选进度源同步。
+
+### 可用后端
+
+| 后端 | 书源怎么选 | 进度怎么办 | 支持情况 |
+| --- | --- | --- | --- |
+| **Kavita** | Kavita 预设 | 跟随书源即可（Kavita 内置 kosync） | 主力支持 |
+| **Grimmory** | 通用 OPDS：`http://<主机>:3012/api/v1/opds` | 标准 kosync：`http://<主机>:3012/api/koreader` | v3.6.0 端到端实测 |
+| **任意 WebDAV**（NAS / SFTPGo / rclone / WsgiDAV 等） | WebDAV | 跟随书源走 WebDAV 进度文件 v1，或另配标准 kosync | WsgiDAV / rclone 实测 |
+| **独立 kosync 服务** | — | 标准 kosync（与 KOReader 自带 Progress sync 同协议） | 以 Grimmory `/api/koreader` 实测 |
+| **其它 OPDS 1.2 服务**（calibre-web、Komga 等） | 通用 OPDS | 多数无内置 kosync，可另配标准 kosync 服务 | 理论可用、未逐一实测；不支持 OPDS 2.0（JSON） |
+
+### 1. 书源（三选一）
+
+| 书源 | 适合谁 | 需要填写 | 能得到什么 |
+| --- | --- | --- | --- |
+| **Kavita**（默认） | 书库在 Kavita 上 | 服务地址 + **API Key**（Kavita 界面称 Auth Key / 认证密钥） | 系列、书库、合集、作者视图；REST API 提供阅读进度字段与更丰富的排序 / 筛选；关闭 Kavita API 时退回纯 OPDS 本地排序 |
+| **通用 OPDS** | 书库是任意 OPDS 1.2 服务 | OPDS 根 URL（可选 Basic 用户名 / 密码） | 不依赖 Kavita 接口；自动读取导航与分类；支持 OpenSearch 搜索；**不支持 OPDS 2.0（JSON Catalog）** |
+| **WebDAV** | 书只放在网盘 / NAS 目录 | WebDAV 根 URL + 用户名 / 密码 | 目录即系列；过滤系统与隐藏文件；自然序；可配合云同步目录和 WebDAV 进度 |
+
+切换书源不会影响已下载到本机的书籍。
+
+### 2. 进度源（三选一）
+
+| 进度源 | 适合谁 | 行为 |
+| --- | --- | --- |
+| **跟随书源**（默认） | 只想少配置 | Kavita 书源经 KOReader 自带 Progress sync 走 kosync；WebDAV 书源走内置 WebDAV 进度文件 v1（`kavita-books-sync/progress/<docHash>.json`）；纯 OPDS 退化为仅本地 |
+| **标准 kosync** | 有独立 kosync 服务、需与其它客户端互通 | 填写 base URL、用户名、密码（与 KOReader 自带 Progress sync 插件同协议，需确保该插件已启用） |
+| **关闭（仅本地）** | 单机阅读 | 进度只存本机，不主动上传 |
+
+> 书源和进度源互相独立：例如可以用「WebDAV 书源 + kosync 进度」，也可以用「OPDS 书源 + 仅本地」。
+
+### 3. 其它设置
+
+- 下载目录、书架名称（默认「我的书架」）
+- 视图（网格 / 列表）、排序方式、资料库顺序
+- 封面大小（小 / 中 / 大）；阅读性能：省内存 / 流畅两档（首次运行按设备自动默认，可手动切换，下方只读显示设备内存）
+- 界面语言：自动 / 简体中文 / English（重启 KOReader 生效）
+- 阅读统计与目标（每日 / 年度目标留空或填 0 即关闭）、首页阅读概览开关
+- 启动时进入墨栈书架、退出书籍后返回书架、工具栏显示搜索与过滤
+- 本机存储：清理下载、封面缓存与残留临时文件
+- Kavita REST API 开关与连接状态（仅 Kavita 书源，位于「高级设置」）
+- 检查更新与更新通道
 
 ## 更新通道
 
