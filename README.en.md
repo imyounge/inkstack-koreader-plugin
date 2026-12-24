@@ -1,15 +1,13 @@
 <p align="center">
-  <img src="docs/icon.png" width="88" alt="InkStack icon">
+  <img src="docs/icon.png" width="100" height="100" alt="InkStack icon">
 </p>
-
-# InkStack — KOReader Plugin
-
-[简体中文](README.md) | English
-
-Turn **Kavita, standard OPDS libraries and WebDAV folders** into one unified bookshelf inside KOReader, and share the cloud-sync folder and reading-progress conventions with InkStack for Android. Pure client-side plugin — no server modifications or extra plugins required on the server.
-
-[![GitHub Releases](https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=Stable)](https://github.com/imyounge/inkstack-koreader-plugin/releases/latest)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
+<h1 align="center">InkStack — KOReader Plugin</h1>
+<p align="center"><a href="README.md">简体中文</a> | <strong>English</strong></p>
+<p align="center">Turn <strong>Kavita, standard OPDS libraries and WebDAV folders</strong> into one unified bookshelf inside KOReader, and share the cloud-sync folder and reading-progress conventions with InkStack for Android. Pure client-side plugin — no server modifications or extra plugins required on the server.</p>
+<p align="center">
+  <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=Stable" alt="Stable"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
+</p>
 
 - **Download site (Pages)**: [inkstack-koreader-releases](https://imyounge.github.io/inkstack-koreader-releases/) (Stable & Nightly zips and update manifests)
 - **Source & version history**: [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
@@ -25,11 +23,9 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 
 ## Screenshots
 
-| Home · Grid | Home · List |
-| :---: | :---: |
-| ![Home · Grid](docs/screenshots/home-grid.png) | ![Home · List](docs/screenshots/home-list.png) |
-| **Series page** | **Settings** |
-| ![Series page](docs/screenshots/series.png) | ![Settings](docs/screenshots/settings.png) |
+| Home · Grid | Home · List | Series page | Settings |
+| --- | --- | --- | --- |
+| ![Home · Grid](docs/screenshots/home-grid.png) | ![Home · List](docs/screenshots/home-list.png) | ![Series page](docs/screenshots/series.png) | ![Settings](docs/screenshots/settings.png) |
 
 > Screenshots are from the current version; titles, authors, covers and statistics are synthetic demo data, not a real library.
 
@@ -69,7 +65,7 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 - Reading statistics only count books opened through InkStack and are stored locally.
 - Self-update replaces listed files only and does not delete leftover legacy files; a full zip overwrite resolves most stale-file issues.
 
-## Updates & Legacy Migration
+## Updates
 
 ### Channels
 
@@ -81,22 +77,7 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 
 Switching channels never downgrades or auto-installs silently. To install an older Stable zip immediately over a higher-coded Nightly, download and overwrite the plugin folder manually and restart KOReader; settings and books are kept.
 
-### Version line reset (1.x → 0.x)
-
-Early builds used `1.x`; after rebranding to InkStack the version line reset to `0.x`, and `0.1.x < 1.6.x` under plain three-part version comparison. `v1.6.1` is a dedicated **bridge release** that includes `version_code` and updates automatically into `0.1.x`.
-
-Clients **without** the bridge fix still point to retired manifest URLs (now 404) or lack `version_code`, and must be manually upgraded once with the latest Stable zip:
-
-- `v1.6.0` and earlier; or
-- early `0.x` builds including `0.1.0` and `0.1.1`–`0.1.3`.
-
-Overwriting the plugin folder preserves your configured sources and progress.
-
-## Privacy & Security
-
-- No telemetry or bundled server addresses. Requests only go to your configured servers and the fixed HTTPS update URL.
-- API keys and passwords are stored **in plaintext** in `settings/kavitabooks.lua` — protect device access. They are sent only in request headers (or masked Kavita OPDS URL segments) and are not written to logs. Local logs may contain book names or download paths; redact before sharing.
-- Credentialed requests do not follow cross-origin/cross-port redirects; responses have size caps. Self-update is HTTPS-only and verifies path, size and SHA-256 per file before atomic replacement with rollback.
+> Older `1.x` clients and early `0.x` builds (`0.1.0`, `0.1.1`–`0.1.3`) lack `version_code` or point to retired update URLs, so they need a one-time manual overwrite with the latest Stable zip before auto-updates work; `v1.6.1` is the bridge release kept for that transition. See [CHANGELOG](CHANGELOG.md) for details.
 
 ## Development & Release
 

@@ -1,15 +1,13 @@
 <p align="center">
-  <img src="docs/icon.png" width="88" alt="墨栈 InkStack 图标">
+  <img src="docs/icon.png" width="100" height="100" alt="墨栈 InkStack 图标">
 </p>
-
-# 墨栈 InkStack — KOReader 插件
-
-简体中文 | [English](README.en.md)
-
-在 KOReader 里把 **Kavita、通用 OPDS 书库和 WebDAV 目录**变成统一书架，并与 InkStack Android 客户端共享云端导入目录和阅读进度契约。纯插件形态，不改服务端，不装第三方后端扩展。
-
-[![GitHub Releases](https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=稳定版)](https://github.com/imyounge/inkstack-koreader-plugin/releases/latest)
-[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
+<h1 align="center">墨栈 InkStack — KOReader 插件</h1>
+<p align="center"><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
+<p align="center">在 KOReader 里把 <strong>Kavita、通用 OPDS 书库和 WebDAV 目录</strong>变成统一书架，并与 InkStack Android 客户端共享云端导入目录和阅读进度契约。纯插件形态，不改服务端，不装第三方后端扩展。</p>
+<p align="center">
+  <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=稳定版" alt="稳定版"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
+</p>
 
 - **下载分发站**：[inkstack-koreader-releases Pages](https://imyounge.github.io/inkstack-koreader-releases/)（稳定版与 Nightly 安装包、在线更新清单）
 - **源码与历史版本**：[GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
@@ -25,11 +23,9 @@
 
 ## 界面截图
 
-| 首页 · 网格 | 首页 · 列表 |
-| :---: | :---: |
-| ![首页 · 网格](docs/screenshots/home-grid.png) | ![首页 · 列表](docs/screenshots/home-list.png) |
-| **系列页** | **设置页** |
-| ![系列页](docs/screenshots/series.png) | ![设置页](docs/screenshots/settings.png) |
+| 首页 · 网格 | 首页 · 列表 | 系列页 | 设置页 |
+| --- | --- | --- | --- |
+| ![首页 · 网格](docs/screenshots/home-grid.png) | ![首页 · 列表](docs/screenshots/home-list.png) | ![系列页](docs/screenshots/series.png) | ![设置页](docs/screenshots/settings.png) |
 
 > 截图为当前版本界面；书名、作者、封面与统计数据均为合成演示数据，不涉及任何真实书库。
 
@@ -69,7 +65,7 @@
 - 阅读统计只统计通过本插件打开的书籍，数据仅保存在本机，不与其它端自动同步。
 - 自更新只替换清单中列出的文件，不删除旧版残留的多余文件；若更新后异常，用最新稳定版 zip 覆盖插件目录即可。
 
-## 更新通道与旧版本迁移
+## 更新通道
 
 ### 稳定版与 Nightly
 
@@ -82,22 +78,7 @@
 - **版本码（`version_code`）规则**：稳定版与 Nightly 的比较以整数 `version_code` 为准。Nightly 使用单调递增的时间码；**自下一个稳定版（`v0.1.7` 起）起，稳定版打包脚本同样生成高于线上所有版本的时间码**，因此 Nightly 用户之后可以直接收到新稳定版提示并就地升级回稳定版。当前已发布的 `v0.1.6` 稳定版仍是旧版小整数 `version_code=9`。
 - **不会自动切回**：把通道从 Nightly 切回稳定后，插件不会后台自动降级或自动替换文件。若目标稳定版的 `version_code` 低于当前 Nightly，需手动覆盖安装稳定版 zip；重启 KOReader 后设置与书籍不受影响。
 
-### 旧版本为什么需要手动装一次（版本线重置说明）
-
-早期版本使用 `1.x` 版本号；更名墨栈后主线重置为 `0.x`（`0.1.0` < `1.6.0`，按旧三段版本号比较不会触发升级）。`v1.6.1` 是专门补入 `version_code` 的**桥接过渡版**，能自动升级到后续 `0.1.x`。
-
-除 `v1.6.1` 及之后已带版本码的版本外，以下旧客户端仍指向已失效的旧更新地址（返回 404）或缺少版本码，需要手动下载最新稳定版 zip 覆盖一次：
-
-- `1.6.0` 及更早的客户端；
-- `0.1.1`–`0.1.3` 以及早期 `0.1.0` 客户端（更新源切换前版本）。
-
-手动覆盖后无需重新填写书源，之后自动更新即可正常使用。
-
-## 安全与隐私
-
-- 无遥测、无统计上报、无内置服务器地址；网络请求只发往你配置的书源、进度服务和固定更新地址。
-- API Key 与密码保存在本机 `settings/kavitabooks.lua`（**明文文件**，请保管好设备）；仅随对应请求头发送，日志中敏感路径段会掩码。本地日志可能含书名或下载路径，公开求助前请先脱敏。
-- 带凭据的请求不跟随跨域 / 跨端口重定向；网络响应有大小上限；自更新强制 HTTPS，逐文件核对路径、大小和 SHA-256 后原子替换，失败回滚。
+> 更早的 `1.x` 客户端与早期 `0.x`（`0.1.0` 以及 `0.1.1`–`0.1.3`）缺少 `version_code` 或更新地址已失效，需要手动覆盖安装一次最新稳定版 zip 后才能继续自动更新；`v1.6.1` 是为该过渡保留的桥接版。完整说明见 [CHANGELOG](CHANGELOG.md)。
 
 ## 开发与发布
 
