@@ -152,20 +152,23 @@ jobs:
           TAG_NAME: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
-          # 优先用 annotated tag 的正文（tag annotation message）作为 Release 说明（用户可读要点）；
-          # tag 正文为空（轻量 tag / 空 annotation）再退回 GitHub 自动生成 notes（--generate-notes）。
+          # 优先用 annotated tag 正文；tag 正文为空（轻量 tag）时回退 CHANGELOG 对应版本的用户可读摘要，
+          # 避免纯推送无 PR 时 --generate-notes 只生成一行 Full Changelog 链接。
           notes_file="$(mktemp)"
-          # 仅 annotated tag（objecttype=tag）取其 annotation 正文；轻量 tag 的 %(contents) 是提交说明，不算 tag 正文
           if [ "$(git cat-file -t "refs/tags/$TAG_NAME" 2>/dev/null || true)" = "tag" ]; then
             git tag -l --format='%(contents)' "$TAG_NAME" > "$notes_file"
           else
             : > "$notes_file"
           fi
+          if [ -z "$(tr -d '[:space:]' < "$notes_file")" ]; then
+            python3 kavitabooks.koplugin/scripts/release_koreader.py \
+              --print-stable-notes "${TAG_NAME#v}" > "$notes_file"
+          fi
           if [ -n "$(tr -d '[:space:]' < "$notes_file")" ]; then
-            echo "::notice::使用 annotated tag 正文作为 Release 说明（$TAG_NAME）"
+            echo "::notice::使用 tag 正文或 CHANGELOG 用户摘要作为 Release 说明（$TAG_NAME）"
             notes_args=(--notes-file "$notes_file")
           else
-            echo "::notice::tag 正文为空：回退 --generate-notes（$TAG_NAME）"
+            echo "::notice::CHANGELOG 无对应段落：回退 --generate-notes（$TAG_NAME）"
             notes_args=(--generate-notes)
           fi
           gh release create "$TAG_NAME" \

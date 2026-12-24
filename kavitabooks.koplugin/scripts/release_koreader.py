@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a Kavita Books KOReader plugin release for GitHub Pages.
+"""Build a 墨栈 InkStack KOReader plugin release for GitHub Pages.
 
 Reads PLUGIN_VERSION and PLUGIN_VERSION_CODE from main.lua and writes:
   <out>/latest.json
@@ -17,9 +17,12 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 import sys
+import time
+import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,8 +33,11 @@ PLUGIN_NAME = "kavitabooks.koplugin"
 ZIP_NAME = "kavitabooks-koreader-plugin.zip"
 DEFAULT_OUT_DIR = ROOT / "docs" / "koreader"
 
-DEFAULT_NOTES = "Bug fixes and security hardening."
-DEFAULT_NIGHTLY_NOTES = "Nightly build from the main branch; may be unstable."
+DEFAULT_NOTES = "修复已知问题并优化阅读体验。"
+DEFAULT_NIGHTLY_NOTES = "跟随 main 分支自动构建的尝鲜版本，可能不稳定。"
+MANIFEST_DISPLAY_NAME = "墨栈 InkStack"
+EPOCH_2026_UTC = 1767225600  # 2026-01-01T00:00:00Z，与 Nightly / Android 版本码同源
+RELEASES_PAGES_URL = "https://imyounge.github.io/inkstack-koreader-releases/koreader"
 VERSION_RE = re.compile(r"^(\d+\.\d+\.\d+)(?:-nightly\.(\d{8}))?$")
 
 # 与客户端 kbupdate.lua 的 `valid_plugin_file_path`（暴露为 `kbupdate.isValidPluginFilePath`）
@@ -61,25 +67,65 @@ UNRELEASED_HEADING = "未发布（Nightly）"
 NOTES_MAX = 1900  # 客户端清单 notes 上限 2000，留出余量
 
 
-def _extract_bullet_notes(section_text: str) -> str | None:
-    """Flatten a CHANGELOG section's bullet list into one paragraph."""
-    bullets: list[str] = []
+INTERNAL_BULLET_RE = re.compile(r"^(版本[：:]|i18n[：:])", re.IGNORECASE)
+
+
+def _clean_bullet(text: str) -> str:
+    """Strip markdown bold and collapse internal whitespace for plain-text dialogs."""
+    return re.sub(r"\s+", " ", text.replace("**", "").strip()).strip()
+
+
+def _fit_bullet_lines(bullets: list[str], max_chars: int) -> str | None:
+    lines = [f"- {b}" for b in bullets if b]
+    if not lines:
+        return None
+    out: list[str] = []
+    for line in lines:
+        candidate = "\n".join(out + [line])
+        if len(candidate) > max_chars - 2:
+            break
+        out.append(line)
+    if len(out) < len(lines):
+        # 只在整条要点边界截断，保留换行，末尾加省略号提示
+        suffix = ("\n…" if out else "…")
+        while out and len("\n".join(out) + suffix) > max_chars:
+            out.pop()
+        return "\n".join(out) + suffix
+    return "\n".join(out)
+
+
+def _extract_bullet_notes(section_text: str, max_chars: int = NOTES_MAX) -> str | None:
+    """Extract user-facing CHANGELOG bullets keeping ``- `` line breaks.
+
+    Filters engineering bookkeeping bullets (版本号递增、i18n 同步等) so the
+    in-app update dialog shows readable, multi-line change notes.
+    """
+    raw_bullets: list[str] = []
     current: str | None = None
     for raw_line in section_text.splitlines():
         line = raw_line.rstrip()
         if line.startswith("- "):
             if current:
-                bullets.append(current.strip())
+                raw_bullets.append(current.strip())
             current = line[2:].strip()
         elif current is not None and raw_line.startswith("  ") and line.strip():
             current += " " + line.strip()
         elif not line.strip() and current:
-            bullets.append(current.strip())
+            raw_bullets.append(current.strip())
             current = None
     if current:
-        bullets.append(current.strip())
-    notes = " ".join(bullets).strip()
-    return notes or None
+        raw_bullets.append(current.strip())
+    bullets: list[str] = []
+    for b in raw_bullets:
+        clean = _clean_bullet(b)
+        if not clean or INTERNAL_BULLET_RE.match(clean) or "PLUGIN_VERSION_CODE" in clean:
+            continue
+        if len(clean) > 180:
+            # 单条过长时在分号/句号处截断，避免弹窗被一整条大段文字占满
+            cut = max(clean.rfind("；", 0, 180), clean.rfind("。", 0, 180))
+            clean = clean[: cut if cut > 60 else 179] + "…"
+        bullets.append(clean)
+    return _fit_bullet_lines(bullets, max_chars)
 
 
 def _read_changelog_section(pattern: str) -> str | None:
@@ -98,12 +144,8 @@ def _read_changelog_section(pattern: str) -> str | None:
 
 
 def read_changelog_notes(version: str) -> str | None:
-    """Read the matching stable CHANGELOG section (``## v<version>``)."""
-    notes = _read_changelog_section(rf"^##\s+v{re.escape(version)}(?:\s|$)")
-    if not notes:
-        return None
-    # Keep comfortably under the client's 2000-character cap.
-    return notes[:NOTES_MAX]
+    """Read the matching stable CHANGELOG section (``## v<version>``) for users."""
+    return _read_changelog_section(rf"^##\s+v{re.escape(version)}(?:\s|$)")
 
 
 def read_changelog_unreleased() -> str | None:
@@ -236,7 +278,54 @@ def read_version_code() -> int:
     return code
 
 
-def build_zip(entries: list[tuple[str, Path]], zip_path: Path) -> None:
+def compute_monotonic_version_code(
+    current_code: int, published_codes: list[int], now_epoch: float | None = None
+) -> int:
+    """Stable 通道单调版本码：max(构建分钟码, 当前码, 线上已发布最大码) + 1。
+
+    与 Nightly 共用同一以 2026-01-01 UTC 为起点的分钟码序列，保证新稳定版既高于
+    既有 Nightly（如 version_code=514843），也高于前一个稳定版。
+    """
+    epoch = time.time() if now_epoch is None else now_epoch
+    minute_code = int(epoch // 60) - EPOCH_2026_UTC // 60
+    published_max = max([0, *[int(c) for c in published_codes]])
+    return max(minute_code, int(current_code), published_max) + 1
+
+
+def fetch_published_version_codes(base_url: str = RELEASES_PAGES_URL) -> list[int]:
+    """Read currently published stable and nightly ``version_code`` values."""
+    codes: list[int] = []
+    for name in ("latest.json", "koreader-nightly/latest.json"):
+        # koreader-nightly manifest lives next to stable under release repo
+        url = f"{base_url.rstrip('/')}/{name}" if name == "latest.json" else (
+            f"{base_url.rsplit('/', 1)[0]}/{name}"
+        )
+        try:
+            req = urllib.request.Request(url, headers={"Cache-Control": "no-cache"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                codes.append(int(json.loads(resp.read().decode("utf-8")).get("version_code", 0)))
+        except Exception as exc:
+            print(f"warning: cannot read {url}: {exc}", file=sys.stderr)
+    return codes
+
+
+def patch_main_lua_version_code(text: str, code: int) -> str:
+    if not re.search(r"^local PLUGIN_VERSION_CODE = \d+", text, re.MULTILINE):
+        raise SystemExit("main.lua 中未找到合法的 PLUGIN_VERSION_CODE")
+    return re.sub(
+        r"^local PLUGIN_VERSION_CODE = \d+",
+        f"local PLUGIN_VERSION_CODE = {int(code)}",
+        text,
+        count=1,
+        flags=re.MULTILINE,
+    )
+
+
+def build_zip(
+    entries: list[tuple[str, Path]],
+    zip_path: Path,
+    content_overrides: dict[str, bytes] | None = None,
+) -> None:
     zip_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_zip = zip_path.with_suffix(".zip.tmp")
     with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -253,7 +342,8 @@ def build_zip(entries: list[tuple[str, Path]], zip_path: Path) -> None:
             zi = zipfile.ZipInfo.from_file(path, f"{PLUGIN_NAME}/{rel}")
             zi.compress_type = zipfile.ZIP_DEFLATED
             zi.external_attr = (0o100644 & 0xFFFF) << 16
-            zf.writestr(zi, path.read_bytes())
+            data = content_overrides.get(rel, path.read_bytes()) if content_overrides else path.read_bytes()
+            zf.writestr(zi, data)
     tmp_zip.replace(zip_path)
 
 
@@ -263,6 +353,7 @@ def build_release(
     version_code: int,
     notes: str,
     entries: list[tuple[str, Path]],
+    main_lua_text: str | None = None,
 ) -> dict:
     # 只重建本次目标版本目录，保留 files/<历史版本>/ 旧资产，避免旧清单/旧 Release
     # 引用的文件被整目录清空后 404；latest.json 与 zip 仍按原样整体重写。
@@ -277,7 +368,7 @@ def build_release(
     files_meta = []
     total_size = 0
     for rel, path in entries:
-        data = path.read_bytes()
+        data = (main_lua_text.encode("utf-8") if rel == "main.lua" and main_lua_text is not None else path.read_bytes())
         dest = files_dir / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(data)
@@ -286,13 +377,14 @@ def build_release(
         files_meta.append({"path": rel, "size": size, "sha256": sha256_bytes(data)})
 
     zip_path = out_dir / ZIP_NAME
-    build_zip(entries, zip_path)
+    overrides = {"main.lua": main_lua_text.encode("utf-8")} if main_lua_text is not None else None
+    build_zip(entries, zip_path, content_overrides=overrides)
     zip_bytes = zip_path.read_bytes()
 
     manifest = {
         "schema": 1,
         "app": "KavitaBooks",
-        "name": "Kavita Books (KOReader)",
+        "name": MANIFEST_DISPLAY_NAME,
         "version": base_version,
         "version_code": version_code,
     }
@@ -319,12 +411,18 @@ def build_release(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Build a Kavita Books KOReader plugin release")
+    ap = argparse.ArgumentParser(description="Build a 墨栈 InkStack KOReader plugin release")
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
     ap.add_argument("--notes", default=None, help="Release notes (defaults to the matching CHANGELOG section)")
+    ap.add_argument("--version-code", type=int, default=None,
+                    help="Explicit version_code override (default for stable: monotonic time-based code)")
+    ap.add_argument("--no-write-main", action="store_true",
+                    help="Do not write the computed version_code back to source main.lua (still patches package contents)")
     ap.add_argument("--include-dev", action="store_true", help="Include dev-only files (kbdevauto.lua) for local debugging packages")
     ap.add_argument("--print-nightly-updates", metavar="BASE_VERSION", default=None,
                     help="Print the nightly update-notes body for BASE_VERSION (x.y.z) and exit (no files written)")
+    ap.add_argument("--print-stable-notes", metavar="VERSION", default=None,
+                    help="Print the stable user-facing CHANGELOG notes for VERSION (x.y.z) and exit")
     args = ap.parse_args()
 
     if args.print_nightly_updates is not None:
@@ -334,11 +432,33 @@ def main() -> int:
         print(res[1])
         return 0
 
+    if args.print_stable_notes is not None:
+        notes = read_changelog_notes(args.print_stable_notes)
+        if notes:
+            print(notes)
+        return 0
+
     entries = collect_plugin_files(include_dev=args.include_dev)
     assert_allowed_paths(entries)
     version = read_version()
     base_version, is_nightly = parse_version(version)
-    version_code = read_version_code()
+    current_code = read_version_code()
+    main_lua_path = PLUGIN_DIR / "main.lua"
+    main_lua_text: str | None = None
+    if args.version_code is not None:
+        version_code = args.version_code
+    elif is_nightly:
+        # pages.yml 已把计算好的时间码写入临时 main.lua，这里直接读取保持一致
+        version_code = current_code
+    else:
+        version_code = compute_monotonic_version_code(current_code, fetch_published_version_codes())
+
+    if not is_nightly or (args.version_code is not None and version_code != current_code):
+        main_lua_text = patch_main_lua_version_code(main_lua_path.read_text(encoding="utf-8"), version_code)
+        if not args.no_write_main and args.out_dir == str(DEFAULT_OUT_DIR):
+            main_lua_path.write_text(main_lua_text, encoding="utf-8")
+            main_lua_text = None  # 源文件已同步，直接从磁盘打包即可
+
     if args.notes is not None:
         notes = args.notes
     elif is_nightly:
@@ -346,7 +466,7 @@ def main() -> int:
     else:
         notes = read_changelog_notes(base_version) or DEFAULT_NOTES
     out_dir = Path(args.out_dir)
-    manifest = build_release(out_dir, version, version_code, notes, entries)
+    manifest = build_release(out_dir, version, version_code, notes, entries, main_lua_text=main_lua_text)
     print(
         f"version={base_version} version_code={version_code} files={len(entries)} total={manifest['total_size']}B "
         f"zip_sha256={manifest['zip_sha256']}" + (f" version_name={version}" if is_nightly else "")

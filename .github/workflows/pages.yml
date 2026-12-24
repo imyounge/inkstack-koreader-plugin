@@ -1,6 +1,6 @@
 name: Pages (stable + nightly)
 
-# KOReader 插件整站分发（源码仓私有 → 公开只读分发仓 gh-pages）：
+# KOReader 插件整站分发（公开源码仓 docs/ → 公开分发仓 gh-pages）：
 # - push main / 每日 02:00 Asia/Shanghai（UTC 18:00）+ 手动 workflow_dispatch；
 # - 稳定部分 = 已提交的 docs/（含 docs/koreader/ 稳定产物，原样上站，逐字节不改）；
 # - Nightly 部分 = 每次现场在临时副本注入 PLUGIN_VERSION=<base>-nightly.<YYYYMMDD> 与
@@ -108,7 +108,7 @@ jobs:
 
           # 「本次更新内容」：优先 CHANGELOG「未发布（Nightly）」段；空则回退当前基版本稳定段，
           # 再回退 git log 自上一个稳定 tag 的提交标题（逻辑在 release_koreader.py 内，见
-          # read_nightly_update_notes）；任何来源都没有时只保留通用说明。
+          # read_nightly_update_notes）；脚本已保留 "- " 换行并过滤内部工程记账条目。
           import subprocess, sys
           upd = subprocess.run(
               [sys.executable, "kavitabooks.koplugin/scripts/release_koreader.py", "--print-nightly-updates", base],
@@ -117,23 +117,24 @@ jobs:
           update_notes = upd.stdout.strip()
           if upd.returncode != 0:
               print(f"warning: nightly update notes extraction failed rc={upd.returncode}: {upd.stderr.strip()}")
-          header = f"Nightly build {version_name} (version_code {code}) · main@{head_sha[:7]}\n\n"
+          header = f"墨栈 InkStack KOReader Nightly（{version_name}）\n\n本次更新内容：\n"
           tail = (
-              "自动构建的尝鲜版本，跟随 main 分支，可能不稳定或包含未完成改动；"
-              "在插件设置 → 检查更新 中切回稳定通道不会降级：当前 Nightly 版本号高于稳定版，插件不会安装更旧的稳定版，会继续保留当前 Nightly 版本；下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）；"
-              "想立刻回到当前稳定版只能手动用稳定版 zip 重装插件覆盖插件目录，插件设置、阅读进度与已下载书籍不受影响。\n"
+              "\n\n尝鲜版自动构建，可能不稳定。切回稳定通道不会降级；自 v0.1.7 起的稳定版采用单调递增时间码，"
+              "当稳定版版本号（version_code）高于当前 Nightly 时会在检查更新时提示升级（需确认后安装，不会自动安装）。"
+              "想立即回到当前稳定版，可手动用稳定版 zip 覆盖插件目录，设置与阅读数据不受影响。\n"
           )
           NOTES_MAX = 1900  # 客户端清单 notes 上限 2000，留余量；GitHub Release 正文同样使用该文本
           if update_notes:
-              label = "本次更新内容：\n"
-              budget = NOTES_MAX - len(header) - len(label) - len(tail) - 2
+              label = header
+              body_tail = "\n\n" + tail.lstrip()
+              budget = NOTES_MAX - len(label) - len(body_tail) - 2
               if budget > 0 and len(update_notes) > budget:
                   update_notes = update_notes[: max(1, budget - 1)] + "…"
                   print(f"warning: nightly update notes truncated to fit {NOTES_MAX} chars")
               body = label + update_notes if budget > 0 else ""
           else:
               body = ""
-          notes = header + body + ("\n" + tail if body else tail)
+          notes = (body + body_tail if body else f"墨栈 InkStack KOReader Nightly（{version_name}）" + tail)
           if len(notes) > NOTES_MAX:
               notes = notes[: NOTES_MAX - 1] + "…"
           assert len(notes) <= NOTES_MAX, len(notes)

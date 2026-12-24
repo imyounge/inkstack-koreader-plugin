@@ -2,6 +2,8 @@
 
 ## 未发布（Nightly）
 
+- 更新说明可读性优化：应用内更新弹窗改为分行短要点，不再混入版本号递增、README 同步等内部记账条目。
+- 发布脚本统一稳定版与 Nightly 的 `version_code` 生成规则：自下一稳定版起稳定版也采用单调递增时间码，Nightly 用户可在新稳定版发布后直接提示升级回稳定版（仍需确认安装）。
 ## v0.1.6 — 2026-12-24
 
 - 启动直达墨栈：KOReader 启动后的首个文件管理器自动进入墨栈书架（设置 → 阅读与书架可关闭，默认开），首屏先显示「正在加载我的书架…」占位页，不再闪现 KOReader 文件管理器；仅当 SimpleUI 启动主页实际生效时才等待其主页入栈并弹出兼容提示（可一键关闭 SimpleUI 启动主页）；直接打开书籍或以目录参数启动时不抢层，根页 `×` 与返回键弹出「离开墨栈」选择框（返回 KOReader / 退出 KOReader / 取消）。
@@ -22,7 +24,7 @@
 
 ## v0.1.4 — 2026-12-19
 
-- 更新源迁移：默认更新清单与 Nightly 清单改指公开只读分发仓 `imyounge/inkstack-koreader-releases` 的 GitHub Pages（`https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json`、`https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`）。源码仓已转为私有，公开分发仓只放构建产物与更新清单；旧版（≤ 0.1.3）仍指向旧地址，需手动用稳定版 zip 重装一次。
+- 更新源迁移：默认更新清单与 Nightly 清单改指公开只读分发仓 `imyounge/inkstack-koreader-releases` 的 GitHub Pages（`https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json`、`https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`）。源码仓当时曾临时转为私有（后已恢复公开），公开分发仓只放构建产物与更新清单；旧版（≤ 0.1.3）仍指向旧地址，需手动用稳定版 zip 重装一次。
 - `pages.yml`：不再使用仓库自身 Pages（移除 `configure-pages` / `upload-pages-artifact` / `deploy-pages` 与 `pages: write`、`id-token: write`）；改为把 `docs/` 全站（含 `koreader/` 稳定产物）与 `koreader-nightly/` 叠加推送到公开分发仓 `gh-pages` 分支（clone → 覆盖同名文件、不删已有文件 → push，冲突重试一次），发布后在线校验稳定 / Nightly 清单与 zip 的 SHA-256。
 - 版本：`version` 由 `0.1.3` 升为 `0.1.4`，`PLUGIN_VERSION_CODE` 由 6 递增为 7；清单 schema、路径白名单与更新机制均不变。
 

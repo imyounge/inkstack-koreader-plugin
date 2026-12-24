@@ -1,129 +1,139 @@
 <p align="center">
-  <img src="docs/icon.png" width="100" height="100" alt="墨栈 InkStack">
+  <img src="docs/icon.png" width="88" alt="InkStack icon">
 </p>
-<h1 align="center">墨栈 InkStack — KOReader Plugin</h1>
-<p align="center"><a href="README.md">中文</a> | <a href="README.en.md">English</a></p>
-<p align="center"><strong>Turn your self-hosted library into a real bookshelf inside KOReader.</strong> Kavita, generic OPDS and WebDAV sources; cover grid / list browsing; tap to download and read; cross-device progress sync. Works in KOReader on desktop, Android, iOS and jailbroken Kindle.</p>
 
-> Unofficial project, not affiliated with Kavita or KOReader. Personal open-source project; the code and documentation were written largely with AI assistance and maintenance may be irregular. Please review the code before use.
+# InkStack — KOReader Plugin
 
-## Why this project
+[简体中文](README.md) | English
 
-- **Built-in OPDS feels like a file browser**: KOReader's OPDS browser is text-only — no covers, no progress, no downloaded state, and a lot of drilling down to find a book.
-- **Self-hosted libraries lack a good e-ink front end**: Kavita's web UI is great for managing a library, but not for browsing, downloading and reading on a Kindle.
-- **Progress gets split across devices**: Kavita's kosync, KOReader's Progress sync and WebDAV each speak a different protocol, so you keep losing your place when switching devices.
-- **No lock-in to a single backend**: besides Kavita, many people run generic OPDS 1.2 servers or plain WebDAV folders.
+Turn **Kavita, standard OPDS libraries and WebDAV folders** into one unified bookshelf inside KOReader, and share the cloud-sync folder and reading-progress conventions with InkStack for Android. Pure client-side plugin — no server modifications or extra plugins required on the server.
 
-InkStack puts browse → download → read → continue into one KOReader plugin, and adds a shared cloud-sync folder so books imported on your phone can be picked up on the Kindle in one tap.
+[![GitHub Releases](https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=Stable)](https://github.com/imyounge/inkstack-koreader-plugin/releases/latest)
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
-## Highlights
+- **Download site (Pages)**: [inkstack-koreader-releases](https://imyounge.github.io/inkstack-koreader-releases/) (Stable & Nightly zips and update manifests)
+- **Source & version history**: [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
+- **Minimum version**: nominally KOReader `v2020.01`; a recent KOReader build is recommended for best icon/layout rendering
 
-- **Bilingual UI**: follows the KOReader UI language by default (on Android it follows the system language) — Chinese for Chinese, English otherwise; you can also pick 简体中文 / English manually in Settings → Interface language (restart KOReader to apply).
-- **Three book sources**: Kavita preset, generic OPDS, WebDAV — each becomes a cover bookshelf out of the box.
-- **Three progress sources**: follow source, standard kosync, off (local only); WebDAV sources get the built-in WebDAV progress file protocol v1.
-- **Tap to read**: tap a volume to download and open it; download progress, cancel, integrity checks and failure cleanup included; leaving a book returns to the shelf at the same page and scroll position.
-- **Offline-first opening**: without a network, opening the plugin neither forces connectivity nor shows a blocking error; it lists books already downloaded on the device, with an offline notice and “Retry connection”. Once the network is back it returns to the online shelf automatically or on retry; online-only features (remote browsing, search, cloud import, progress sync, update check) show a notice offline, while local reading, settings, statistics and on-device book management keep working.
-- **Open bookshelf on startup**: the first FileManager instance after KOReader launches opens InkStack automatically (once per process; opening a book directly is not interrupted); the root `×` / back key opens a “Leave InkStack” choice (Back to KOReader / Exit KOReader / Cancel), and the behavior can be disabled in Settings → Reading & shelf → “Open InkStack bookshelf on startup”. If SimpleUI is also configured as the startup home, InkStack automatically brings itself to the top and offers a one-tap option to turn off SimpleUI's startup home (“Not now” keeps the automatic stack coordination).
-- **Shelf experience**: grid / list views, Recent reading / Recently added on the home screen, custom library order, per-page sort modes that are remembered, search and filters; toolbar search and local-filter buttons follow the same “Show search & filter in toolbar” setting (default on) on every shelf page — home, library, search, OPDS and WebDAV — so the toolbar stays consistent across pages.
-- **Two profiles — Save memory / Smooth**: grid and list views virtualize rows around the viewport and keep covers within a memory budget with prefetching, so small scrolls no longer unload and reload covers. Settings → Reading performance switches between “Save memory” (default on e-ink, tighter cover budget) and “Smooth” (default on desktop, larger mount/prefetch window and cover budget, higher memory use); the first run picks a default from device type and total memory. The settings page also shows read-only device memory info (available / total and KOReader process RSS where `/proc` is available).
-- **At-a-glance state**: reading progress (series also show the current chapter / volume) and cloud badges on covers and lists (not downloaded / downloaded / downloaded volume count).
-- **Keep reading next**: reaching the end of a volume offers “Read next volume / Exit”; the next volume follows series order and is downloaded first if needed.
-- **Cloud sync folder**: browse books under `kavita-books-sync/books/` right in KOReader, verify local state by docHash, and download-and-open in one tap (interoperable with the Android client).
-- **Reading statistics**: today's reading, streak, weekly check-ins and a cover wall of books finished this year; daily / yearly goals are optional.
-- **Self-update**: checks at most once per 24 hours, verifies size and SHA-256 per file, and rolls back if replacement fails.
-- **Official plugin interfaces only**: does not modify the KOReader core.
+## At a Glance
 
-## Screenshots
-
-> Screenshots are from the real KOReader UI. Library, reading statistics, and end-of-chapter prompt views use fictional demo sample data (invented titles and sample covers) and contain no personal library content; the settings screenshot uses the generic example download path `/mnt/us/books/InkStack`.
-
-| Home (cover grid) | Home (list) | Reading statistics |
-| --- | --- | --- |
-| ![Home grid](docs/screenshots/home-grid.jpg) | ![Home list](docs/screenshots/home-list.jpg) | ![Reading statistics](docs/screenshots/stats.jpg) |
-| **Bookshelf sorting** | **Settings** | **End-of-chapter prompt** |
-| ![Bookshelf sorting](docs/screenshots/sort-menu.jpg) | ![Settings](docs/screenshots/settings.jpg) | ![End-of-chapter prompt](docs/screenshots/chapter-prompt.jpg) |
+- **Book sources**: Kavita (REST + OPDS with library/series/collection/author views), generic OPDS 1.x, and WebDAV directory browsing.
+- **Progress sources** (independent of book source): Follow book source / Standard kosync (via KOReader's built-in Progress sync plugin) / Off (local only).
+- **Formats**: Uses KOReader's native engines (EPUB, PDF, CBZ, CBR, DjVu, TXT, etc.).
+- **Cross-device sync**: Built-in WebDAV sync folder `kavita-books-sync/books/` shared with InkStack for Android. The Apple (iOS / iPadOS / macOS) client is still under internal development and not publicly released; its data contract matches.
 
 ## Installation
 
-1. Download `kavitabooks-koreader-plugin.zip` from the [stable direct link](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip) (or from `docs/koreader/` in the repository; the public release repository hosts binaries and update manifests only; source code lives in this repository).
-2. Unzip it and copy the whole `kavitabooks.koplugin` folder into KOReader's `plugins` directory.
-3. Restart KOReader and tap the **bookshelf icon — three staggered books with a small vermilion seal at the lower right** in the file manager top bar (between Search and Main menu; older KOReader falls back to a bookshelf entry in the Search tab, labelled with the current shelf name). The settings page opens on first launch.
+### Option A: Manual (recommended)
 
-### Install with an AI assistant (Agent Skill)
+1. Download the Stable zip: [kavitabooks-koreader-plugin.zip](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip) (or grab it from [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases)).
+2. Extract the `kavitabooks.koplugin` folder into KOReader's `plugins/` directory (overwriting any older copy). Common paths: macOS `~/Library/Application Support/koreader/plugins/`, Android `/sdcard/koreader/plugins/`; on other devices use the `plugins/` folder inside KOReader's data directory.
+3. Restart KOReader. On first launch without a configured book source, the connection settings page opens. Add a source to reach the shelf; afterwards InkStack opens directly at startup by default (can be turned off in settings).
 
-This repository ships an install skill: [`skills/install-kavita-books-koreader/SKILL.md`](skills/install-kavita-books-koreader/SKILL.md). Send this prompt to an AI assistant that can reach your KOReader data directory (USB mount / SSH / adb / local folder):
+> Overwriting the plugin folder only replaces program files. It does not delete `settings/kavitabooks.lua`, reading progress, or downloaded books. Back up the old folder if you prefer.
 
-> Read and follow `https://raw.githubusercontent.com/imyounge/inkstack-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md` to install or update the InkStack plugin on my KOReader. KOReader data directory: <path, or let the assistant detect it>.
+### Option B: Let an AI assistant install it (Skill)
 
-Assistants that support Agent Skills can also copy `skills/install-kavita-books-koreader/` into their skills directory. The skill downloads only from the official update manifest, verifies SHA-256 for every file, backs up the old plugin folder and verifies the result without touching your settings, books or other plugins.
+Paste this prompt into an AI assistant with file/terminal access to your device:
 
-## Settings: pick the right source and progress backend
+```text
+Please read and strictly follow this installation guide to install the KOReader plugin:
+https://raw.githubusercontent.com/imyounge/inkstack-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md
+Inspect the environment read-only first and show me the target directory and plan before changing anything. Do not modify my existing KOReader settings.
+```
 
-Open the shelf's `≡` menu → **Settings**. The plugin ships with no server address.
+Skill file: [skills/install-kavita-books-koreader/SKILL.md](skills/install-kavita-books-koreader/SKILL.md) (folder name is a legacy identifier).
 
-### Supported backends
+## Choosing Book & Progress Sources
 
-| Backend | Book source | Progress | Tested |
-| --- | --- | --- | --- |
-| **Kavita** | Kavita preset | Follow source (Kavita's built-in kosync) | Primary target |
-| **Grimmory** | Generic OPDS: `http://<host>:3012/api/v1/opds` | Standard kosync: `http://<host>:3012/api/koreader` | End-to-end on v3.6.0 |
-| **Any WebDAV** (NAS / SFTPGo / rclone / WsgiDAV…) | WebDAV | Follow source uses WebDAV progress file v1, or configure standard kosync | WsgiDAV / rclone tested |
-| **Standalone kosync server** | — | Standard kosync (same protocol as KOReader's Progress sync) | Tested against Grimmory `/api/koreader` |
-| **Other OPDS 1.2 servers** (calibre-web, Komga…) | Generic OPDS | Most have no built-in kosync; point to a standalone kosync server | Should work, untested; OPDS 2.0 (JSON) not supported |
+Add a **book source** in InkStack settings and pick a **progress source** separately:
 
-### 1. Book source (pick one)
-
-| Source | Best for | What you fill in | What you get |
-| --- | --- | --- | --- |
-| **Kavita preset** (default) | A library hosted on Kavita | Server URL + API key | OPDS browsing; optional REST API for progress fields and richer sorting / filtering |
-| **Generic OPDS** | Any OPDS 1.2 server | OPDS root URL (optional Basic username / password) | No Kavita dependency; reads navigation and categories automatically; OpenSearch search |
-| **WebDAV** | Books in a cloud drive / NAS folder | WebDAV root URL + username / password | Folders become series; hidden and system files filtered; natural order; works with cloud sync folder and WebDAV progress |
-
-Switching sources does not affect books already downloaded on the device.
-
-### 2. Progress source (pick one)
-
-| Progress source | Best for | Behaviour |
+| Book source | What to enter | Notes |
 | --- | --- | --- |
-| **Follow source** (default) | Minimal setup | Kavita source uses Kavita's kosync; WebDAV source uses the built-in WebDAV progress file v1 (`kavita-books-sync/progress/<docHash>.json`) |
-| **Standard kosync** | A standalone kosync server shared with other clients | Base URL, username, password (compatible with KOReader's Progress sync plugin) |
-| **Off (local only)** | Single-device reading | Uses KOReader sidecars only |
+| Kavita | Server URL + **API Key** (called Auth Key / 认证密钥 in Kavita's UI) | Series, library, collection and author views; falls back to local OPDS sorting if Kavita REST is disabled |
+| Generic OPDS | OPDS root URL + username/password (optional) | OPDS 1.x only; **OPDS 2.0 (JSON catalog) is not supported** |
+| WebDAV | WebDAV root URL + username/password | Directory browsing and downloads; uses file names when server metadata is absent |
 
-### 3. Other settings
+| Progress source | When to use |
+| --- | --- |
+| Follow book source (default) | KOReader built-in Progress sync (kosync) for Kavita; WebDAV progress file v1 (`kavita-books-sync/progress/<docHash>.json`, < 8 KB, no title) for WebDAV; local-only for plain OPDS |
+| Standard kosync | Standard kosync server via KOReader's built-in Progress sync plugin (keep that plugin enabled) |
+| Off (local only) | Progress stays on this device |
 
-- Download folder, bookshelf title (default “我的书架” / My Bookshelf)
-- View mode (grid / list), sorting, library order
-- Reading performance: Save memory / Smooth profiles (auto default on first run, switchable manually; read-only device memory info shown below)
-- Reading statistics and optional goals (leave blank or 0 to turn off), home-screen overview toggle
-- Return to shelf after closing a book
-- Local storage: clear downloads, cover cache and leftover temp files
-- Kavita REST API toggle and status (Kavita source only)
-- Check for updates
+> Book and progress sources are independent slots: e.g. "WebDAV books + kosync progress" or "OPDS books + local-only progress" both work.
 
-## Security and privacy
+## Highlights
 
-- No telemetry, no analytics, no built-in server address; data only goes to the book and progress services you configure.
-- API keys and passwords stay in the local KOReader file `settings/kavitabooks.lua` (plain text — protect your device). Apart from the path segment required by Kavita OPDS (masked in logs), they are sent only in the matching request header and never written to logs, URL queries, cover cache names or update requests. Local logs may still contain download paths or book titles — redact them before sharing logs.
-- Credentialed requests do not follow cross-origin / cross-port redirects; OPDS / REST / WebDAV responses are size-capped and oversized transfers are aborted with temp files cleaned up.
-- Deleting only affects local files, with strict download-folder boundary checks, and also removes the book's `.sdr` progress, bookmarks and highlights.
-- Self-update is HTTPS-only and atomically replaces files only after verifying path whitelist, size and SHA-256, with rollback on failure.
+- **Startup & return flow**: Opens directly into the InkStack shelf on KOReader launch (optional) and returns to your previous shelf spot after closing a book.
+- **SimpleUI coexistence**: Only intervenes when SimpleUI is configured as KOReader's startup home screen, showing a compatibility prompt.
+- **Shelf & series UX**: Grid/list toggle with consistent multi-select, grid progress bars on covers, and series progress shown by volume/chapter count rather than single-book percentage alone.
+- **Offline mode**: Never prompts to turn on Wi-Fi when offline; restores from cache and falls back to downloaded books when a page needs network.
+- **UI language**: Choose Auto / 简体中文 / English in plugin settings. Auto follows KOReader's `language` setting (Simplified Chinese for Chinese locales, English fallback otherwise).
+- **Cloud import**: For WebDAV sources, browse `kavita-books-sync/books/` and download EPUB/PDF/CBZ files uploaded by other clients (read-only import into InkStack).
 
-## Compatibility and known limitations
+<details>
+<summary>Expand: data contracts and legacy identifiers</summary>
 
-- Minimum KOReader version: `v2020.01`; verified on recent KOReader builds — test UI scaling and fonts on your own device.
-- Generic OPDS compatibility depends on the server implementation; test against your server.
-- Without REST, sorting is done locally after fetching all pages — the first load of a large library may be slower. Chinese titles sort by UTF-8 byte order (no pinyin collation).
-- Reading statistics only count books opened through this plugin and are stored locally.
-- Self-update only replaces files listed in the manifest and does not delete obsolete files; if interrupted, reinstall by overwriting with the zip.
+- **Cloud sync folder**: Fixed at `<WebDAV root>/kavita-books-sync/`. Books live in `books/<docHash>.<ext>` with sidecar metadata `books/<docHash>.json` (schema 1), and WebDAV progress in `progress/<docHash>.json`. Keep these paths unchanged.
+- **Legacy identifiers kept for upgrades**: Plugin folder `kavitabooks.koplugin`, zip name `kavitabooks-koreader-plugin.zip`, manifest field `app: "KavitaBooks"`, and settings file `settings/kavitabooks.lua`. The manifest display name `name` becomes "墨栈 InkStack" from the next build onward.
+- **Scope of cloud sync**: The WebDAV sync folder exchanges local files between clients; it is separate from Kavita's server-side media library. Removing a local file deletes only local files and its `.sdr` sidecar data.
 
-## Updates
+</details>
 
-- Manual: Settings → Check for updates. Automatic: triggered when the shelf opens, at most once per device every 24 hours; new versions are only announced, never installed silently.
-- Default manifest: `https://imyounge.github.io/inkstack-koreader-releases/koreader/latest.json` (HTTPS only; override with `update_url` in the settings file).
-- Update channel: Settings → Update channel, either **Stable** (default) or **Nightly**. Nightly follows the `main` branch automatically; manifest `https://imyounge.github.io/inkstack-koreader-releases/koreader-nightly/latest.json`, versions look like `<base>-nightly.<YYYYMMDD>` (the manifest `version` stays the 3-part base version; the dated string is in `version_name`, and `version_code` is an integer that grows with commit time, so a Nightly build is always higher than Stable); builds may be unstable or contain unfinished changes. A Nightly build has a higher version than Stable, so **switching back to Stable does not downgrade**: the plugin never installs an older Stable build and keeps the Nightly build you are on. After the next Stable release, "Check for updates" only prompts that a new Stable build exists (prompt only — nothing is installed automatically, and the plugin does not switch back from Nightly on its own). To go back to Stable right away, reinstall the Stable zip manually (overwrite the plugin folder, then restart KOReader; settings and reading data are unaffected).
-- **Clients on 1.6.0 or earlier will not be offered 0.x updates — install manually**: older clients compare the three-part version (`0.1.0` < `1.6.0`); the integer `version_code` comparison only applies when both sides carry a valid `version_code` (the 1.6.0 manifest has no such field). To install manually: download the stable `kavitabooks-koreader-plugin.zip` ([direct link](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip)) and extract it into KOReader's `plugins/` directory (yielding `plugins/kavitabooks.koplugin/`); back up the old directory first.
-- Releases are built by GitHub Actions on `v*` tags; the workflow also overlays the whole `docs/` site (stable manifest and zip) onto the public release repository's `gh-pages` branch; **the Release assets are the zip and `latest.json` already committed under `docs/koreader/`** (the same files the public Pages site serves). Local artifacts are still produced by `python3 kavitabooks.koplugin/scripts/release_koreader.py` and committed to `docs/koreader/`. See [CHANGELOG.md](CHANGELOG.md) for per-version changes.
+## Compatibility & Known Limitations
+
+- **Platforms**: Designed for KOReader on desktop (macOS / Windows / Linux), Android, and jailbroken Kindle. iOS and Kobo KOReader builds are not verified on every device; check scaling and fonts on your hardware.
+- Generic OPDS behavior depends on server implementation.
+- When Kavita REST is unavailable, sorting falls back to local OPDS sorting (slower on large libraries first load); Chinese A→Z sorting uses UTF-8 byte order, not Pinyin.
+- Reading statistics only count books opened through InkStack and are stored locally.
+- Self-update replaces listed files only and does not delete leftover legacy files; a full zip overwrite resolves most stale-file issues.
+
+## Updates & Legacy Migration
+
+### Channels
+
+- **Stable (default)**: `koreader/latest.json` on the public Pages site.
+- **Nightly**: `koreader-nightly/latest.json`, built automatically from `main`. May contain unfinished work.
+- **Prompt-only updates**: Auto-check at most once per 24 hours when opening the shelf, or check manually in Settings. You always confirm downloads/installs.
+
+**`version_code` rules**: Both channels compare integer `version_code`. Nightly already uses monotonic time-based codes, and **from the next stable release (`v0.1.7`) onward stable builds use the same monotonic time-based sequence** (higher than all published versions), so Nightly users can move back to Stable via normal update prompts once a new Stable is released. Currently published `v0.1.6` still carries the older small `version_code=9`.
+
+Switching channels never downgrades or auto-installs silently. To install an older Stable zip immediately over a higher-coded Nightly, download and overwrite the plugin folder manually and restart KOReader; settings and books are kept.
+
+### Version line reset (1.x → 0.x)
+
+Early builds used `1.x`; after rebranding to InkStack the version line reset to `0.x`, and `0.1.x < 1.6.x` under plain three-part version comparison. `v1.6.1` is a dedicated **bridge release** that includes `version_code` and updates automatically into `0.1.x`.
+
+Clients **without** the bridge fix still point to retired manifest URLs (now 404) or lack `version_code`, and must be manually upgraded once with the latest Stable zip:
+
+- `v1.6.0` and earlier; or
+- early `0.x` builds including `0.1.0` and `0.1.1`–`0.1.3`.
+
+Overwriting the plugin folder preserves your configured sources and progress.
+
+## Privacy & Security
+
+- No telemetry or bundled server addresses. Requests only go to your configured servers and the fixed HTTPS update URL.
+- API keys and passwords are stored **in plaintext** in `settings/kavitabooks.lua` — protect device access. They are sent only in request headers (or masked Kavita OPDS URL segments) and are not written to logs. Local logs may contain book names or download paths; redact before sharing.
+- Credentialed requests do not follow cross-origin/cross-port redirects; responses have size caps. Self-update is HTTPS-only and verifies path, size and SHA-256 per file before atomic replacement with rollback.
+
+## Development & Release
+
+```bash
+# Build into docs/koreader (Stable auto-generates a monotonic time version_code and updates main.lua)
+python3 kavitabooks.koplugin/scripts/release_koreader.py
+
+# Verify zip, loose files and client path whitelist
+python3 kavitabooks.koplugin/scripts/verify_release_assets.py   --manifest docs/koreader/latest.json   --zip docs/koreader/kavitabooks-koreader-plugin.zip   --tag v<version>   --client kavitabooks.koplugin/kbupdate.lua
+
+# Unit tests for the release script
+python3 kavitabooks.koplugin/scripts/test_release_koreader.py
+```
+
+- **Stable release**: update the version section in `CHANGELOG.md`, run the build script and commit `main.lua` plus `docs/koreader/`, then push an annotated `v*` tag. GitHub Release body uses the tag annotation or falls back to the CHANGELOG section summary.
+- **Nightly**: pushes to `main` run `Pages (stable + nightly)`, building Nightly artifacts and overlaying them onto the public distribution repo's `gh-pages` branch without publishing a Stable release.
+- See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) for details.
 
 ## License
 
-[GNU AGPL v3.0 or later](LICENSE). Third-party components and reference implementations keep their own licenses; this project contains no Kavita or KOReader source code.
+Licensed under [AGPL-3.0-or-later](LICENSE). Third-party components retain their own licenses; this repository contains no Kavita or KOReader server source code.
