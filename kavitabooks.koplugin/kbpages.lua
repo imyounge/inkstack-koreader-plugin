@@ -3643,7 +3643,7 @@ function kbpages.showKavitaSearchResults(plugin, query, items, opts)
         close_cb = function(g) forget(g) end,
         meta_text_cb = function(e)
             if e.author and e.author ~= "" then return e.author end
-            if e.pages then return T(_("%1 页"), tostring(e.pages)) end
+            if e.pages and e.source ~= "rest" then return T(_("%1 页"), tostring(e.pages)) end
             return ""
         end,
         local_count_cb = function(entry)
@@ -5549,7 +5549,7 @@ function kbpages.showHome(plugin, opts)
             meta_text_cb = function(e)
                 if e and e.kind == "series" then
                     if e.author and e.author ~= "" then return e.author end
-                    if e.pages then return T(_("%1 页"), tostring(e.pages)) end
+                    if e.pages and e.source ~= "rest" then return T(_("%1 页"), tostring(e.pages)) end
                 end
                 return ""
             end,
@@ -6263,7 +6263,7 @@ function kbpages.showLibrary(plugin, parent_grid, library_item, libraries, initi
             end,
             meta_text_cb = function(e)
                 if e.author and e.author ~= "" then return e.author end
-                if e.pages then return T(_("%1 页"), tostring(e.pages)) end
+                if e.pages and e.source ~= "rest" then return T(_("%1 页"), tostring(e.pages)) end
                 return ""
             end,
             is_selectable_cb = function(entry) return entry and entry.kind == "series" end,
