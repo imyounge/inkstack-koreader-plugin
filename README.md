@@ -15,62 +15,42 @@
 - **源码与历史版本**：[GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
 - **最低版本**：标称 KOReader `v2020.01`；建议在近期 KOReader 版本上使用（旧版图标/布局可能回退）
 
-## 30 秒了解
+## 项目定位
 
-- **书源**：Kavita（REST + OPDS，支持书库/系列/合集/作者视图）、通用 OPDS 1.x、WebDAV 目录浏览。
+墨栈 InkStack 是 KOReader 的书库前端插件：把 Kavita、通用 OPDS 1.x 和 WebDAV 目录统一成带封面的书架，在 KOReader 内完成「浏览 → 下载 → 阅读 → 接着读」，并与 InkStack Android 客户端共享云端导入目录和阅读进度。
+
+- **统一书架**：三类书源都以封面网格或列表呈现，显示阅读进度与下载状态；书源、进度源可独立配置。
+- **为墨水屏设计**：启动直达书架、离线可读、省内存和流畅两档性能模式、界面中英双语。
+- **多端续读**：内置 `kavita-books-sync/` 云同步目录，手机上传的书可在 KOReader 中下载续读。
+
+## 界面截图
+
+| 首页 · 网格 | 首页 · 列表 |
+| :---: | :---: |
+| ![首页 · 网格](docs/screenshots/home-grid.png) | ![首页 · 列表](docs/screenshots/home-list.png) |
+| **系列页** | **设置页** |
+| ![系列页](docs/screenshots/series.png) | ![设置页](docs/screenshots/settings.png) |
+
+> 截图为当前版本界面；书名、作者、封面与统计数据均为合成演示数据，不涉及任何真实书库。
+
+## 功能
+
+### 书源与同步
+
+- **书源**：Kavita（REST + OPDS，支持书库 / 系列 / 合集 / 作者视图）、通用 OPDS 1.x、WebDAV 目录浏览。配置方式见下文「书源与进度源怎么配」。
 - **进度源**（与书源解耦）：跟随书源 / 标准 kosync（经 KOReader 自带 Progress sync） / 关闭（仅本地）。
+- **多端协同与云端导入**：内置 WebDAV 云同步目录 `kavita-books-sync/`。在 WebDAV 书源下可浏览 `kavita-books-sync/books/`，下载其它端（如 InkStack Android）上传到该目录的 EPUB / PDF / CBZ 文件（只读导入，不会改动源目录）。Apple（iOS / iPadOS / macOS）客户端处于内部开发阶段、尚未公开发布，数据契约保持一致。
+
+### 书架与阅读
+
 - **阅读格式**：跟随 KOReader 本机阅读能力（EPUB、PDF、CBZ、CBR、DjVu、TXT 等）；具体取决于本机 KOReader 引擎。
-- **多设备协同**：内置云端同步目录 `kavita-books-sync/books/`，与 Android 客户端互通；Apple（iOS / iPadOS / macOS）客户端处于内部开发阶段，尚未公开发布，数据契约保持一致。
-
-## 安装
-
-### 方式 A：手动安装（推荐新手）
-
-1. 下载稳定版 zip：[kavitabooks-koreader-plugin.zip](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip)（也可从 [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) 下载）。
-2. 解压后得到 `kavitabooks.koplugin` 目录，整个放进 KOReader 的 `plugins/` 目录（覆盖同名旧目录；macOS 通常在 `~/Library/Application Support/koreader/plugins/`，Android 通常在 `/sdcard/koreader/plugins/`，其它设备为 KOReader 数据目录下的 `plugins/`）。
-3. 重启 KOReader。首次使用未配置书源时会进入连接设置页；按页面提示填好书源后即可进入书架，之后默认启动直达墨栈书架。
-
-> 覆盖安装只替换插件程序文件，不会删除 `settings/kavitabooks.lua` 设置、阅读进度或已下载书籍；若手动整理目录，建议先备份旧插件目录。
-
-### 方式 B：交给 AI 一键安装（Skill）
-
-把下面这段提示词发给你电脑或设备上的 AI 助手：
-
-```text
-请读取并严格按这份安装说明帮我安装 KOReader 插件：
-https://raw.githubusercontent.com/imyounge/inkstack-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md
-先只读检查环境，向我展示将写入的目录和计划后再执行，不要改动我现有的 KOReader 配置。
-```
-
-Skill 源文件：[skills/install-kavita-books-koreader/SKILL.md](skills/install-kavita-books-koreader/SKILL.md)（目录名 `install-kavita-books-koreader` 为历史保留名）。
-
-## 书源与进度源怎么配
-
-在墨栈设置页添加「书源」，再单独选择「进度源」：
-
-| 书源类型 | 填写内容 | 说明 |
-| --- | --- | --- |
-| Kavita | 服务地址 + **API Key**（Kavita 界面称 Auth Key / 认证密钥） | 支持 Kavita 系列、书库、合集、作者元数据；关闭 Kavita API 时退回纯 OPDS 本地排序 |
-| 通用 OPDS | OPDS 根地址 + 账号密码（可选） | 支持 OPDS 1.x；**不支持 OPDS 2.0**（JSON Catalog） |
-| WebDAV | WebDAV 根地址 + 账号密码 | 直接浏览目录与下载；无服务端系列/封面元数据时用文件名与本地缓存 |
-
-| 进度源 | 适用场景 |
-| --- | --- |
-| 跟随书源（默认） | Kavita 经 KOReader 自带 Progress sync 走 kosync；WebDAV 书源走 WebDAV 进度文件 v1（`kavita-books-sync/progress/<docHash>.json`，< 8 KB，不含书名）；纯 OPDS 无进度写入，退化为仅本地 |
-| 标准 kosync | 经 KOReader 自带 Progress sync 插件对接标准 kosync 服务器（需确保该插件已启用） |
-| 关闭（仅本地） | 进度只存本机，不主动上传 |
-
-> 书源和进度源互相独立：例如可以用「WebDAV 书源 + kosync 进度」，也可以用「OPDS 书源 + 仅本地」。
-
-## 核心功能
-
-- **启动直达与回归**：启动 KOReader 后直达墨栈书架（可关闭），关闭书籍后回到原书架位置；也可在 KOReader 内保留原文件管理器使用习惯。
-- **SimpleUI 兼容**：仅在 SimpleUI 被设为 KOReader 的启动主页时才进入协调流程并给出兼容提示；未使用 SimpleUI 启动主页时不做特殊干预。
-- **书架与系列**：网格 / 列表切换、视图状态图标、多选与退出多选统一；网格模式保留封面底部进度条，系列进度按当前话数/卷数展示。
-- **离线模式**：无网时不弹「是否开启 Wi-Fi」，直接用本地缓存恢复页面；离线不可渲染的书退回本机已下载列表。
-- **界面语言与排序**：界面语言可在插件设置选「自动 / 简体中文 / English」；「自动」跟随 KOReader 的 `language` 设置（中文语言显示简体中文，其它回退英文）。中文标题排序按 UTF-8 字节序（非拼音）。
-- **云端导入**：在 WebDAV 书源下可浏览 `kavita-books-sync/books/` 并下载其它端上传到该目录的 EPUB/PDF/CBZ 文件（只读导入，不会误改源目录）；目录与进度契约见下方「数据契约」。
-- **省内存**：为墨水屏和大书库做了列表缓存与封面懒加载控制。
+- **书架与系列**：封面网格 / 列表切换；封面底部显示阅读进度条，系列进度按已读话数 / 卷数展示；支持多选操作、封面大小（小 / 中 / 大）与智能排序。
+- **启动直达与回归**：启动 KOReader 后直达墨栈书架（默认开启，可关闭）；退出书籍后回到原书架位置，也可继续使用 KOReader 原有的文件管理器。
+- **SimpleUI 兼容**：仅当 SimpleUI 被设为 KOReader 的启动主页时进入协调流程并显示兼容提示；未使用 SimpleUI 启动主页时不做特殊干预。
+- **离线模式**：无网时不弹「是否开启 Wi-Fi」，直接用本地缓存恢复页面；离线无法渲染的页面退回本机已下载列表。
+- **界面语言与排序**：设置中可选「自动 / 简体中文 / English」；「自动」跟随 KOReader 的界面语言（中文显示简体中文，其它语言显示英文）。中文标题排序按 UTF-8 字节序（非拼音）。
+- **阅读统计**：首页阅读概览（今日阅读、连续阅读天数、本周打卡、年度读完目标）；只统计通过本插件打开的书，数据仅保存在本机。
+- **省内存**：阅读性能可选「省内存 / 流畅」两档（墨水屏默认省内存，桌面等非墨水屏默认流畅）；两档都保留单元格虚拟化、列表缓存与封面懒加载，省内存档进一步收紧挂载窗口和封面缓存预算。
 
 <details>
 <summary>展开查看：数据契约与兼容标识说明</summary>

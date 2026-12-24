@@ -15,61 +15,42 @@ Turn **Kavita, standard OPDS libraries and WebDAV folders** into one unified boo
 - **Source & version history**: [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
 - **Minimum version**: nominally KOReader `v2020.01`; a recent KOReader build is recommended for best icon/layout rendering
 
-## At a Glance
+## Overview
 
-- **Book sources**: Kavita (REST + OPDS with library/series/collection/author views), generic OPDS 1.x, and WebDAV directory browsing.
-- **Progress sources** (independent of book source): Follow book source / Standard kosync (via KOReader's built-in Progress sync plugin) / Off (local only).
-- **Formats**: Uses KOReader's native engines (EPUB, PDF, CBZ, CBR, DjVu, TXT, etc.).
-- **Cross-device sync**: Built-in WebDAV sync folder `kavita-books-sync/books/` shared with InkStack for Android. The Apple (iOS / iPadOS / macOS) client is still under internal development and not publicly released; its data contract matches.
+InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generic OPDS 1.x and WebDAV folders into one cover-based shelf, so you can browse, download, read and resume right inside KOReader. It also shares the cloud import folder and reading-progress conventions with InkStack for Android.
 
-## Installation
+- **One shelf**: All three source types render as a cover grid or list with reading progress and download status; book source and progress source are configured independently.
+- **Built for e-ink**: Opens straight to the shelf, works offline, memory-saving and smooth performance modes, bilingual UI (Simplified Chinese / English).
+- **Resume across devices**: A built-in `kavita-books-sync/` cloud folder lets you download and continue books uploaded from the mobile app.
 
-### Option A: Manual (recommended)
+## Screenshots
 
-1. Download the Stable zip: [kavitabooks-koreader-plugin.zip](https://imyounge.github.io/inkstack-koreader-releases/koreader/kavitabooks-koreader-plugin.zip) (or grab it from [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases)).
-2. Extract the `kavitabooks.koplugin` folder into KOReader's `plugins/` directory (overwriting any older copy). Common paths: macOS `~/Library/Application Support/koreader/plugins/`, Android `/sdcard/koreader/plugins/`; on other devices use the `plugins/` folder inside KOReader's data directory.
-3. Restart KOReader. On first launch without a configured book source, the connection settings page opens. Add a source to reach the shelf; afterwards InkStack opens directly at startup by default (can be turned off in settings).
+| Home · Grid | Home · List |
+| :---: | :---: |
+| ![Home · Grid](docs/screenshots/home-grid.png) | ![Home · List](docs/screenshots/home-list.png) |
+| **Series page** | **Settings** |
+| ![Series page](docs/screenshots/series.png) | ![Settings](docs/screenshots/settings.png) |
 
-> Overwriting the plugin folder only replaces program files. It does not delete `settings/kavitabooks.lua`, reading progress, or downloaded books. Back up the old folder if you prefer.
+> Screenshots are from the current version; titles, authors, covers and statistics are synthetic demo data, not a real library.
 
-### Option B: Let an AI assistant install it (Skill)
+## Features
 
-Paste this prompt into an AI assistant with file/terminal access to your device:
+### Sources & sync
 
-```text
-Please read and strictly follow this installation guide to install the KOReader plugin:
-https://raw.githubusercontent.com/imyounge/inkstack-koreader-plugin/main/skills/install-kavita-books-koreader/SKILL.md
-Inspect the environment read-only first and show me the target directory and plan before changing anything. Do not modify my existing KOReader settings.
-```
+- **Book sources**: Kavita (REST + OPDS with library / series / collection / author views), generic OPDS 1.x, WebDAV directory browsing. See "Choosing Book & Progress Sources" below for setup.
+- **Progress sources** (independent of the book source): Follow book source / Standard kosync (via KOReader's built-in Progress sync) / Off (local only).
+- **Cross-device sync & cloud import**: Built-in WebDAV sync folder `kavita-books-sync/`. With a WebDAV source you can browse `kavita-books-sync/books/` and download EPUB / PDF / CBZ files uploaded there by other clients such as InkStack for Android (read-only import; the source folder is never modified). The Apple (iOS / iPadOS / macOS) client is under internal development, not publicly released, and shares the same data contract.
 
-Skill file: [skills/install-kavita-books-koreader/SKILL.md](skills/install-kavita-books-koreader/SKILL.md) (folder name is a legacy identifier).
+### Shelf & reading
 
-## Choosing Book & Progress Sources
-
-Add a **book source** in InkStack settings and pick a **progress source** separately:
-
-| Book source | What to enter | Notes |
-| --- | --- | --- |
-| Kavita | Server URL + **API Key** (called Auth Key / 认证密钥 in Kavita's UI) | Series, library, collection and author views; falls back to local OPDS sorting if Kavita REST is disabled |
-| Generic OPDS | OPDS root URL + username/password (optional) | OPDS 1.x only; **OPDS 2.0 (JSON catalog) is not supported** |
-| WebDAV | WebDAV root URL + username/password | Directory browsing and downloads; uses file names when server metadata is absent |
-
-| Progress source | When to use |
-| --- | --- |
-| Follow book source (default) | KOReader built-in Progress sync (kosync) for Kavita; WebDAV progress file v1 (`kavita-books-sync/progress/<docHash>.json`, < 8 KB, no title) for WebDAV; local-only for plain OPDS |
-| Standard kosync | Standard kosync server via KOReader's built-in Progress sync plugin (keep that plugin enabled) |
-| Off (local only) | Progress stays on this device |
-
-> Book and progress sources are independent slots: e.g. "WebDAV books + kosync progress" or "OPDS books + local-only progress" both work.
-
-## Highlights
-
-- **Startup & return flow**: Opens directly into the InkStack shelf on KOReader launch (optional) and returns to your previous shelf spot after closing a book.
-- **SimpleUI coexistence**: Only intervenes when SimpleUI is configured as KOReader's startup home screen, showing a compatibility prompt.
-- **Shelf & series UX**: Grid/list toggle with consistent multi-select, grid progress bars on covers, and series progress shown by volume/chapter count rather than single-book percentage alone.
-- **Offline mode**: Never prompts to turn on Wi-Fi when offline; restores from cache and falls back to downloaded books when a page needs network.
-- **UI language**: Choose Auto / 简体中文 / English in plugin settings. Auto follows KOReader's `language` setting (Simplified Chinese for Chinese locales, English fallback otherwise).
-- **Cloud import**: For WebDAV sources, browse `kavita-books-sync/books/` and download EPUB/PDF/CBZ files uploaded by other clients (read-only import into InkStack).
+- **Formats**: Uses KOReader's native engines (EPUB, PDF, CBZ, CBR, DjVu, TXT, etc.); actual support depends on your KOReader build.
+- **Shelf & series**: Cover grid / list toggle; reading-progress bar on each cover; series progress shown by read chapters / volumes; multi-select actions, cover size (small / medium / large) and smart sorting.
+- **Startup & return flow**: Opens directly into the InkStack shelf on KOReader launch (on by default, can be disabled) and returns to the previous shelf position after closing a book; KOReader's file manager remains available.
+- **SimpleUI coexistence**: Only coordinates and shows a compatibility prompt when SimpleUI is set as KOReader's startup home screen; no intervention otherwise.
+- **Offline mode**: Never prompts to enable Wi-Fi; restores cached pages and falls back to downloaded books when a page needs network.
+- **UI language & sorting**: Auto / 简体中文 / English in settings. Auto follows KOReader's interface language (Simplified Chinese for Chinese, English otherwise). Chinese titles sort by UTF-8 byte order (not Pinyin).
+- **Reading stats**: Home overview (today's reading, reading streak, weekly check-ins, yearly books goal); only books opened through InkStack are counted, and data stays on this device.
+- **Memory-friendly**: Performance mode "Memory-saving / Smooth" (e-ink devices default to Memory-saving, desktops and other non-e-ink devices to Smooth). Both keep cell virtualization, list caching and lazy cover loading; Memory-saving tightens the mount window and cover cache budget further.
 
 <details>
 <summary>Expand: data contracts and legacy identifiers</summary>
