@@ -13,7 +13,7 @@
 - **Source & version history**: [GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
 - **Minimum version**: nominally KOReader `v2020.01`; a recent KOReader build is recommended for best icon/layout rendering
 
-## Overview
+## Introduction
 
 InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generic OPDS 1.x and WebDAV folders into one cover-based shelf, so you can browse, download, read and resume right inside KOReader. It also shares the cloud import folder and reading-progress conventions with InkStack for Android.
 

@@ -13,7 +13,7 @@
 - **源码与历史版本**：[GitHub Releases](https://github.com/imyounge/inkstack-koreader-plugin/releases) / [CHANGELOG](CHANGELOG.md)
 - **最低版本**：标称 KOReader `v2020.01`；建议在近期 KOReader 版本上使用（旧版图标/布局可能回退）
 
-## 项目定位
+## 项目介绍
 
 墨栈 InkStack 是 KOReader 的书库前端插件：把 Kavita、通用 OPDS 1.x 和 WebDAV 目录统一成带封面的书架，在 KOReader 内完成「浏览 → 下载 → 阅读 → 接着读」，并与 InkStack Android 客户端共享云端导入目录和阅读进度。
 
