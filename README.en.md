@@ -48,15 +48,6 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 - **Reading stats**: Home overview (today's reading, reading streak, weekly check-ins, yearly books goal); only books opened through InkStack are counted, and data stays on this device.
 - **Memory-friendly**: Performance mode "Memory-saving / Smooth" (e-ink devices default to Memory-saving, desktops and other non-e-ink devices to Smooth). Both keep cell virtualization, list caching and lazy cover loading; Memory-saving tightens the mount window and cover cache budget further.
 
-<details>
-<summary>Expand: data contracts and legacy identifiers</summary>
-
-- **Cloud sync folder**: Fixed at `<WebDAV root>/kavita-books-sync/`. Books live in `books/<docHash>.<ext>` with sidecar metadata `books/<docHash>.json` (schema 1), and WebDAV progress in `progress/<docHash>.json`. Keep these paths unchanged.
-- **Legacy identifiers kept for upgrades**: Plugin folder `kavitabooks.koplugin`, zip name `kavitabooks-koreader-plugin.zip`, manifest field `app: "KavitaBooks"`, and settings file `settings/kavitabooks.lua`. The manifest display name `name` becomes "墨栈 InkStack" from the next build onward.
-- **Scope of cloud sync**: The WebDAV sync folder exchanges local files between clients; it is separate from Kavita's server-side media library. Removing a local file deletes only local files and its `.sdr` sidecar data.
-
-</details>
-
 ## Installation
 
 ### Option A: Manual (recommended)

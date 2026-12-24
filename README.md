@@ -48,15 +48,6 @@
 - **阅读统计**：首页阅读概览（今日阅读、连续阅读天数、本周打卡、年度读完目标）；只统计通过本插件打开的书，数据仅保存在本机。
 - **省内存**：阅读性能可选「省内存 / 流畅」两档（墨水屏默认省内存，桌面等非墨水屏默认流畅）；两档都保留单元格虚拟化、列表缓存与封面懒加载，省内存档进一步收紧挂载窗口和封面缓存预算。
 
-<details>
-<summary>展开查看：数据契约与兼容标识说明</summary>
-
-- **云端同步目录**：固定为 `<WebDAV 根>/kavita-books-sync/`。云端文件位于 `books/<docHash>.<ext>`（元数据侧车 `books/<docHash>.json`，schema 1），WebDAV 进度位于 `progress/<docHash>.json`。路径与哈希命名是三端协议常量，请勿改名。
-- **协议标识与历史名称**：插件目录 `kavitabooks.koplugin`、压缩包名 `kavitabooks-koreader-plugin.zip`、清单字段 `app: "KavitaBooks"`、设置文件 `settings/kavitabooks.lua` 都是为保证老用户原地升级保留的固定标识。更新清单中的展示名 `name` 自下一次打包起显示为「墨栈 InkStack」。
-- **云同步范围**：WebDAV 云同步目录用于客户端之间的本机文件交换，不等同于 Kavita 服务端媒体库；在墨栈里删除本机文件只删本机副本，并清理对应的 `.sdr` 进度/书签文件。
-
-</details>
-
 ## 安装
 
 ### 方式 A：手动安装（推荐新手）
