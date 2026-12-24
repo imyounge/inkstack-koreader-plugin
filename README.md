@@ -5,7 +5,7 @@
 <p align="center"><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
 <p align="center">在 KOReader 里把 <strong>Kavita、通用 OPDS 书库和 WebDAV 目录</strong>变成统一书架，并与 InkStack Android 客户端共享云端导入目录和阅读进度契约。纯插件形态，不改服务端，不装第三方后端扩展。</p>
 <p align="center">
-  <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=稳定版" alt="稳定版"></a>
+  <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=%E7%A8%B3%E5%AE%9A%E7%89%88" alt="稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
 </p>
 
