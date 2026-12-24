@@ -106,12 +106,41 @@ jobs:
           text = re.sub(r"^local PLUGIN_VERSION_CODE = \d+", f"local PLUGIN_VERSION_CODE = {code}", text, count=1, flags=re.MULTILINE)
           tmp_main.write_text(text, encoding="utf-8")
 
-          notes = (
-              f"Nightly build {version_name} (version_code {code}) · main@{head_sha[:7]}\n\n"
+          # 「本次更新内容」：优先 CHANGELOG「未发布（Nightly）」段；空则回退当前基版本稳定段，
+          # 再回退 git log 自上一个稳定 tag 的提交标题（逻辑在 release_koreader.py 内，见
+          # read_nightly_update_notes）；任何来源都没有时只保留通用说明。
+          import subprocess, sys
+          upd = subprocess.run(
+              [sys.executable, "kavitabooks.koplugin/scripts/release_koreader.py", "--print-nightly-updates", base],
+              capture_output=True, text=True, check=False,
+          )
+          update_notes = upd.stdout.strip()
+          if upd.returncode != 0:
+              print(f"warning: nightly update notes extraction failed rc={upd.returncode}: {upd.stderr.strip()}")
+          header = f"Nightly build {version_name} (version_code {code}) · main@{head_sha[:7]}\n\n"
+          tail = (
               "自动构建的尝鲜版本，跟随 main 分支，可能不稳定或包含未完成改动；"
               "在插件设置 → 检查更新 中切回稳定通道不会降级：当前 Nightly 版本号高于稳定版，插件不会安装更旧的稳定版，会继续保留当前 Nightly 版本；下一个稳定版发布后，检查更新会提示升级到稳定版（只提示，不会自动安装）；"
               "想立刻回到当前稳定版只能手动用稳定版 zip 重装插件覆盖插件目录，插件设置、阅读进度与已下载书籍不受影响。\n"
           )
+          NOTES_MAX = 1900  # 客户端清单 notes 上限 2000，留余量；GitHub Release 正文同样使用该文本
+          if update_notes:
+              label = "本次更新内容：\n"
+              budget = NOTES_MAX - len(header) - len(label) - len(tail) - 2
+              if budget > 0 and len(update_notes) > budget:
+                  update_notes = update_notes[: max(1, budget - 1)] + "…"
+                  print(f"warning: nightly update notes truncated to fit {NOTES_MAX} chars")
+              body = label + update_notes if budget > 0 else ""
+          else:
+              body = ""
+          notes = header + body + ("\n" + tail if body else tail)
+          if len(notes) > NOTES_MAX:
+              notes = notes[: NOTES_MAX - 1] + "…"
+          assert len(notes) <= NOTES_MAX, len(notes)
+          if update_notes:
+              print(f"nightly notes: update source chars={len(update_notes)}, total={len(notes)}")
+          else:
+              print(f"nightly notes: no update notes found, total={len(notes)}")
           pathlib.Path(os.environ["RUNNER_TEMP"], "kb-nightly", "notes.txt").write_text(notes, encoding="utf-8")
           print(f"nightly version_name={version_name} version_code={code} (minute={minute_code}, publishedMax={published}, commit={head_sha})")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

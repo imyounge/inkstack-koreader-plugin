@@ -55,6 +55,8 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ steps.meta.outputs.tag }}
+          # 取全量历史与 tag 对象：创建 Release 时需读取 annotated tag 的正文作为 release body。
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -150,13 +152,29 @@ jobs:
           TAG_NAME: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
+          # 优先用 annotated tag 的正文（tag annotation message）作为 Release 说明（用户可读要点）；
+          # tag 正文为空（轻量 tag / 空 annotation）再退回 GitHub 自动生成 notes（--generate-notes）。
+          notes_file="$(mktemp)"
+          # 仅 annotated tag（objecttype=tag）取其 annotation 正文；轻量 tag 的 %(contents) 是提交说明，不算 tag 正文
+          if [ "$(git cat-file -t "refs/tags/$TAG_NAME" 2>/dev/null || true)" = "tag" ]; then
+            git tag -l --format='%(contents)' "$TAG_NAME" > "$notes_file"
+          else
+            : > "$notes_file"
+          fi
+          if [ -n "$(tr -d '[:space:]' < "$notes_file")" ]; then
+            echo "::notice::使用 annotated tag 正文作为 Release 说明（$TAG_NAME）"
+            notes_args=(--notes-file "$notes_file")
+          else
+            echo "::notice::tag 正文为空：回退 --generate-notes（$TAG_NAME）"
+            notes_args=(--generate-notes)
+          fi
           gh release create "$TAG_NAME" \
             -R "$GITHUB_REPOSITORY" \
             docs/koreader/kavitabooks-koreader-plugin.zip \
             docs/koreader/latest.json \
             --verify-tag \
             --title "墨栈 InkStack $TAG_NAME" \
-            --generate-notes \
+            "${notes_args[@]}" \
             --latest
 
       - name: Overwrite existing assets (force only)

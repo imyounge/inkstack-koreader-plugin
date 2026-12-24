@@ -57,22 +57,15 @@ def assert_allowed_paths(entries: list[tuple[str, Path]]) -> None:
         raise SystemExit("更新清单包含非法文件路径: " + ", ".join(bad))
 
 
-def read_changelog_notes(version: str) -> str | None:
-    """Read the matching CHANGELOG section so release notes never go stale."""
-    changelog = ROOT / "CHANGELOG.md"
-    if not changelog.is_file():
-        return None
-    text = changelog.read_text(encoding="utf-8")
-    m = re.search(
-        rf"^##\s+v{re.escape(version)}(?:\s|$).*?\n(.*?)(?=^##\s|\Z)",
-        text,
-        re.MULTILINE | re.DOTALL,
-    )
-    if not m:
-        return None
+UNRELEASED_HEADING = "未发布（Nightly）"
+NOTES_MAX = 1900  # 客户端清单 notes 上限 2000，留出余量
+
+
+def _extract_bullet_notes(section_text: str) -> str | None:
+    """Flatten a CHANGELOG section's bullet list into one paragraph."""
     bullets: list[str] = []
     current: str | None = None
-    for raw_line in m.group(1).splitlines():
+    for raw_line in section_text.splitlines():
         line = raw_line.rstrip()
         if line.startswith("- "):
             if current:
@@ -86,10 +79,102 @@ def read_changelog_notes(version: str) -> str | None:
     if current:
         bullets.append(current.strip())
     notes = " ".join(bullets).strip()
+    return notes or None
+
+
+def _read_changelog_section(pattern: str) -> str | None:
+    changelog = ROOT / "CHANGELOG.md"
+    if not changelog.is_file():
+        return None
+    text = changelog.read_text(encoding="utf-8")
+    m = re.search(
+        rf"{pattern}.*?\n(.*?)(?=^##\s|\Z)",
+        text,
+        re.MULTILINE | re.DOTALL,
+    )
+    if not m:
+        return None
+    return _extract_bullet_notes(m.group(1))
+
+
+def read_changelog_notes(version: str) -> str | None:
+    """Read the matching stable CHANGELOG section (``## v<version>``)."""
+    notes = _read_changelog_section(rf"^##\s+v{re.escape(version)}(?:\s|$)")
     if not notes:
         return None
     # Keep comfortably under the client's 2000-character cap.
-    return notes[:1900]
+    return notes[:NOTES_MAX]
+
+
+def read_changelog_unreleased() -> str | None:
+    """Read the ``## 未发布（Nightly）`` section (None when absent or empty)."""
+    notes = _read_changelog_section(rf"^##\s+{re.escape(UNRELEASED_HEADING)}(?:\s|$)")
+    if not notes:
+        return None
+    return notes[:NOTES_MAX]
+
+
+def _git_log_update_notes(base_version: str) -> str | None:
+    """Fallback: commit subjects since the previous stable tag (v*, < base_version)."""
+    try:
+        import subprocess
+
+        tags = subprocess.check_output(
+            ["git", "-C", str(ROOT), "tag", "--list", "v*", "--sort=-v:refname"],
+            stderr=subprocess.DEVNULL, text=True,
+        ).split()
+    except Exception:
+        return None
+
+    def parse(v: str) -> tuple[int, ...] | None:
+        parts = v.lstrip("v").split(".")
+        if len(parts) != 3 or not all(x.isdigit() for x in parts):
+            return None
+        return tuple(int(x) for x in parts)
+
+    base = parse(base_version)
+    if base is None:
+        return None
+    prev = None
+    for tag in tags:
+        v = parse(tag)
+        if v is not None and v < base:
+            prev = tag
+            break
+    if not prev:
+        return None
+    try:
+        subjects = subprocess.check_output(
+            ["git", "-C", str(ROOT), "log", "--no-merges", "--pretty=format:%s", f"{prev}..HEAD"],
+            stderr=subprocess.DEVNULL, text=True,
+        ).splitlines()
+    except Exception:
+        return None
+    bullets = [f"- {s.strip()}" for s in subjects if s.strip()]
+    if not bullets:
+        return None
+    return "\n".join(bullets)[:NOTES_MAX]
+
+
+def read_nightly_update_notes(base_version: str) -> tuple[str, str] | None:
+    """Nightly 「本次更新内容」 with a deterministic 3-level fallback.
+
+    1. CHANGELOG「未发布（Nightly）」section (non-empty);
+    2. CHANGELOG stable section for the current base version (``## v<base>``,
+       i.e. right after cutting a release while the unreleased section is empty);
+    3. git log subjects since the previous stable tag (v* < base), last resort.
+    Returns (source, notes) or None.
+    """
+    notes = read_changelog_unreleased()
+    if notes:
+        return ("changelog-unreleased", notes)
+    notes = read_changelog_notes(base_version)
+    if notes:
+        return ("changelog-stable", notes)
+    notes = _git_log_update_notes(base_version)
+    if notes:
+        return ("git-log", notes)
+    return None
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -238,7 +323,16 @@ def main() -> int:
     ap.add_argument("--out-dir", default=str(DEFAULT_OUT_DIR))
     ap.add_argument("--notes", default=None, help="Release notes (defaults to the matching CHANGELOG section)")
     ap.add_argument("--include-dev", action="store_true", help="Include dev-only files (kbdevauto.lua) for local debugging packages")
+    ap.add_argument("--print-nightly-updates", metavar="BASE_VERSION", default=None,
+                    help="Print the nightly update-notes body for BASE_VERSION (x.y.z) and exit (no files written)")
     args = ap.parse_args()
+
+    if args.print_nightly_updates is not None:
+        res = read_nightly_update_notes(args.print_nightly_updates)
+        if not res:
+            return 0
+        print(res[1])
+        return 0
 
     entries = collect_plugin_files(include_dev=args.include_dev)
     assert_allowed_paths(entries)
