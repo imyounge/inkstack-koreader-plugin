@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">InkStack — KOReader Plugin</h1>
 <p align="center"><a href="README.md">简体中文</a> | <strong>English</strong></p>
-<p align="center">Turn <strong>Kavita, standard OPDS libraries and WebDAV folders</strong> into one unified bookshelf inside KOReader, and share the cloud-sync folder and reading-progress conventions with InkStack for Android. Pure client-side plugin — no server modifications or extra plugins required on the server.</p>
+<p align="center"><strong>Turn your self-hosted library into a real bookshelf inside KOReader.</strong></p>
 <p align="center">
   <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=Stable" alt="Stable"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
@@ -29,7 +29,7 @@ InkStack is the bookshelf front-end plugin for KOReader: it turns Kavita, generi
 
 ### Sources & sync
 
-- **Book sources**: Kavita (REST + OPDS with library / series / collection / author views), generic OPDS 1.x, WebDAV directory browsing. See "Choosing Book & Progress Sources" below for setup.
+- **Book sources**: Kavita (REST + OPDS with library / series / collection / author views), generic OPDS 1.x, WebDAV directory browsing. See "Usage & Settings" below for setup.
 - **Progress sources** (independent of the book source): Follow book source / Standard kosync (via KOReader's built-in Progress sync) / Off (local only).
 - **Cross-device sync & cloud import**: Built-in WebDAV sync folder `kavita-books-sync/`. With a WebDAV source you can browse `kavita-books-sync/books/` and download EPUB / PDF / CBZ files uploaded there by other clients such as InkStack for Android (read-only import; the source folder is never modified). The Apple (iOS / iPadOS / macOS) client is under internal development, not publicly released, and shares the same data contract.
 
@@ -113,7 +113,8 @@ Switching sources does not affect books already downloaded on the device.
 
 - Download folder, shelf name (default "我的书架" / My Bookshelf)
 - View mode (grid / list), sorting, library order
-- Cover size (small / medium / large); reading performance: Memory-saving / Smooth profiles (auto default on first run, switchable manually; read-only device memory info shown below)
+- Cover size (small / medium / large)
+- Reading performance: Memory-saving / Smooth profiles (auto default on first run, switchable manually; read-only device memory info shown below)
 - UI language: Auto / 简体中文 / English (takes effect after restarting KOReader)
 - Reading statistics and optional goals (leave blank or 0 to disable), home overview toggle
 - Open InkStack at startup, return to shelf after closing a book, show search and filter in the toolbar
@@ -123,15 +124,14 @@ Switching sources does not affect books already downloaded on the device.
 
 ## Updates
 
-### Channels
+| Channel | Source | Best for |
+| --- | --- | --- |
+| Stable (default) | `koreader/latest.json` on the public Pages site | Everyday reading and regular use |
+| Nightly (early access) | `koreader-nightly/latest.json`, built automatically from `main` | Trying new features early; occasional instability is possible |
 
-- **Stable (default)**: `koreader/latest.json` on the public Pages site.
-- **Nightly**: `koreader-nightly/latest.json`, built automatically from `main`. May contain unfinished work.
 - **Prompt-only updates**: Auto-check at most once per 24 hours when opening the shelf, or check manually in Settings. You always confirm downloads/installs.
-
-**`version_code` rules**: Both channels compare integer `version_code`. Nightly already uses monotonic time-based codes, and **from the next stable release (`v0.1.7`) onward stable builds use the same monotonic time-based sequence** (higher than all published versions), so Nightly users can move back to Stable via normal update prompts once a new Stable is released. Currently published `v0.1.6` still carries the older small `version_code=9`.
-
-Switching channels never downgrades or auto-installs silently. To install an older Stable zip immediately over a higher-coded Nightly, download and overwrite the plugin folder manually and restart KOReader; settings and books are kept.
+- **`version_code` rules**: Both channels compare integer `version_code`. Nightly uses monotonic time-based codes; from the next stable release (`v0.1.7`) onward, stable builds use the same monotonic time-based sequence (higher than all published versions), so Nightly users can move back to Stable via normal update prompts once a new Stable is released. The currently published `v0.1.6` still carries the older small `version_code=9`.
+- **No automatic downgrade**: Switching channels never downgrades or auto-installs silently. To install an older Stable zip immediately over a higher-coded Nightly, download and overwrite the plugin folder manually and restart KOReader; settings and books are kept.
 
 > Older `1.x` clients and early `0.x` builds (`0.1.0`, `0.1.1`–`0.1.3`) lack `version_code` or point to retired update URLs, so they need a one-time manual overwrite with the latest Stable zip before auto-updates work; `v1.6.1` is the bridge release kept for that transition. See [CHANGELOG](CHANGELOG.md) for details.
 

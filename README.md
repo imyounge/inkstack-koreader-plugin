@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">墨栈 InkStack — KOReader 插件</h1>
 <p align="center"><strong>简体中文</strong> | <a href="README.en.md">English</a></p>
-<p align="center">在 KOReader 里把 <strong>Kavita、通用 OPDS 书库和 WebDAV 目录</strong>变成统一书架，并与 InkStack Android 客户端共享云端导入目录和阅读进度契约。纯插件形态，不改服务端，不装第三方后端扩展。</p>
+<p align="center"><strong>把自建书库变成 KOReader 里一块真正的书架。</strong></p>
 <p align="center">
   <a href="https://github.com/imyounge/inkstack-koreader-plugin/releases/latest"><img src="https://img.shields.io/github/v/release/imyounge/inkstack-koreader-plugin?label=%E7%A8%B3%E5%AE%9A%E7%89%88" alt="稳定版"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg" alt="License: AGPL-3.0-or-later"></a>
@@ -29,7 +29,7 @@
 
 ### 书源与同步
 
-- **书源**：Kavita（REST + OPDS，支持书库 / 系列 / 合集 / 作者视图）、通用 OPDS 1.x、WebDAV 目录浏览。配置方式见下文「书源与进度源怎么配」。
+- **书源**：Kavita（REST + OPDS，支持书库 / 系列 / 合集 / 作者视图）、通用 OPDS 1.x、WebDAV 目录浏览。配置方式见下文「使用与设置」。
 - **进度源**（与书源解耦）：跟随书源 / 标准 kosync（经 KOReader 自带 Progress sync） / 关闭（仅本地）。
 - **多端协同与云端导入**：内置 WebDAV 云同步目录 `kavita-books-sync/`。在 WebDAV 书源下可浏览 `kavita-books-sync/books/`，下载其它端（如 InkStack Android）上传到该目录的 EPUB / PDF / CBZ 文件（只读导入，不会改动源目录）。Apple（iOS / iPadOS / macOS）客户端处于内部开发阶段、尚未公开发布，数据契约保持一致。
 
@@ -113,7 +113,8 @@ Skill 源文件：[skills/install-kavita-books-koreader/SKILL.md](skills/install
 
 - 下载目录、书架名称（默认「我的书架」）
 - 视图（网格 / 列表）、排序方式、资料库顺序
-- 封面大小（小 / 中 / 大）；阅读性能：省内存 / 流畅两档（首次运行按设备自动默认，可手动切换，下方只读显示设备内存）
+- 封面大小（小 / 中 / 大）
+- 阅读性能：省内存 / 流畅两档（首次运行按设备自动默认，可手动切换，下方只读显示设备内存）
 - 界面语言：自动 / 简体中文 / English（重启 KOReader 生效）
 - 阅读统计与目标（每日 / 年度目标留空或填 0 即关闭）、首页阅读概览开关
 - 启动时进入墨栈书架、退出书籍后返回书架、工具栏显示搜索与过滤
@@ -123,15 +124,13 @@ Skill 源文件：[skills/install-kavita-books-koreader/SKILL.md](skills/install
 
 ## 更新通道
 
-### 稳定版与 Nightly
-
 | 通道 | 来源 | 适合人群 |
 | --- | --- | --- |
 | 稳定（默认） | `koreader/latest.json` | 日常阅读与正式使用 |
 | Nightly（尝鲜） | `koreader-nightly/latest.json`（由 `main` 分支自动构建到分发仓 `gh-pages` 的 `koreader-nightly/` 目录） | 想提前体验最新功能、能接受偶发不稳定的用户 |
 
 - **只提示、不静默安装**：打开书架时自动检查（同设备 24 小时内最多一次）或在设置里手动「检查更新」，发现新版本后由你确认下载安装。
-- **版本码（`version_code`）规则**：稳定版与 Nightly 的比较以整数 `version_code` 为准。Nightly 使用单调递增的时间码；**自下一个稳定版（`v0.1.7` 起）起，稳定版打包脚本同样生成高于线上所有版本的时间码**，因此 Nightly 用户之后可以直接收到新稳定版提示并就地升级回稳定版。当前已发布的 `v0.1.6` 稳定版仍是旧版小整数 `version_code=9`。
+- **版本码（`version_code`）规则**：稳定版与 Nightly 的比较以整数 `version_code` 为准。Nightly 使用单调递增的时间码；自下一个稳定版（`v0.1.7` 起）起，稳定版打包脚本同样生成高于线上所有版本的时间码，因此 Nightly 用户之后可以直接收到新稳定版提示并就地升级回稳定版。当前已发布的 `v0.1.6` 稳定版仍是旧版小整数 `version_code=9`。
 - **不会自动切回**：把通道从 Nightly 切回稳定后，插件不会后台自动降级或自动替换文件。若目标稳定版的 `version_code` 低于当前 Nightly，需手动覆盖安装稳定版 zip；重启 KOReader 后设置与书籍不受影响。
 
 > 更早的 `1.x` 客户端与早期 `0.x`（`0.1.0` 以及 `0.1.1`–`0.1.3`）缺少 `version_code` 或更新地址已失效，需要手动覆盖安装一次最新稳定版 zip 后才能继续自动更新；`v1.6.1` 是为该过渡保留的桥接版。完整说明见 [CHANGELOG](CHANGELOG.md)。
