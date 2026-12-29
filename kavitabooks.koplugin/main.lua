@@ -30,6 +30,7 @@ local kbopds = require("kbopds")
 local kbpages = require("kbpages")
 local kbsettings = require("kbsettings")
 local kbstats = require("kbstats")
+local kbstatssync = require("kbstatssync")
 local kbupdate = require("kbupdate")
 local kbwebdav = require("kbwebdav")
 local kbwebdavsync = require("kbwebdavsync")
@@ -1307,6 +1308,11 @@ function KavitaBooks:showStatsGoalDialog(kind, on_saved)
                             end
                         end
                         UIManager:close(dialog)
+                        if kbstatssync.isEnabled() then
+                            UIManager:nextTick(function()
+                                pcall(kbstatssync.syncNow, kbstats, { push_self = false, push_goals = true })
+                            end)
+                        end
                         UIManager:show(InfoMessage:new{ text = _("已保存"), timeout = 2 })
                         if on_saved then UIManager:nextTick(on_saved) end
                     end,
