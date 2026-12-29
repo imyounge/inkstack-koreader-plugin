@@ -357,10 +357,11 @@ def build_release(
 ) -> dict:
     # 只重建本次目标版本目录，保留 files/<历史版本>/ 旧资产，避免旧清单/旧 Release
     # 引用的文件被整目录清空后 404；latest.json 与 zip 仍按原样整体重写。
-    # Nightly：version 仍为三段基版本，展示/目录用 version_name（<base>-nightly.<YYYYMMDD>）。
+    # Nightly：version 仍为三段基版本，展示用 version_name（<base>-nightly.<YYYYMMDD>），
+    # 散文件目录追加 version_code，避免同日多次出包撞 GitHub Pages CDN 缓存。
     base_version, is_nightly = parse_version(version)
     version_name = version if is_nightly else base_version
-    files_base = f"files/{version_name}"
+    files_base = f"files/{version_name}-{version_code}" if is_nightly else f"files/{version_name}"
     files_dir = out_dir / files_base
     if files_dir.exists():
         shutil.rmtree(files_dir)

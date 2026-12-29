@@ -1,12 +1,13 @@
 name: Pages (stable + nightly)
 
 # KOReader 插件整站分发（公开源码仓 docs/ → 公开分发仓 gh-pages）：
-# - push main / 每日 02:00 Asia/Shanghai（UTC 18:00）+ 手动 workflow_dispatch；
+# - push main / 每日 02:23 Asia/Shanghai（UTC 18:23 错峰兜底）+ 手动 workflow_dispatch（可 force 绕过跳过门）；
+# - schedule（或非 force 的 workflow_dispatch）下若 main HEAD 已等于滚动 tag `nightly` 则跳过；push main 始终构建部署；
 # - 稳定部分 = 已提交的 docs/（含 docs/koreader/ 稳定产物，原样上站，逐字节不改）；
 # - Nightly 部分 = 每次现场在临时副本注入 PLUGIN_VERSION=<base>-nightly.<YYYYMMDD> 与
-#   时间制 PLUGIN_VERSION_CODE 后由 scripts/release_koreader.py 生成到 pages/koreader-nightly/（不提交进 git）；
+#   时间制 PLUGIN_VERSION_CODE 后由 scripts/release_koreader.py 生成到 pages/koreader-nightly/（files_base 带 version_code 防同日 CDN 缓存，不提交进 git）；
 # - 整站（docs 全站 + koreader-nightly/*）叠加推送到公开 release 仓 imyounge/inkstack-koreader-releases 的
-#   gh-pages 分支：先 clone 最新 gh-pages → 用 pages/ 覆盖同名文件（不删除已有文件，保留稳定/Nightly 两频道）→ push
+#   gh-pages 分支：先 clone 最新 gh-pages → 重建 koreader-nightly/ 避免陈旧散文件堆积、其余路径覆盖同名文件（不触碰稳定 koreader/ 与历史文件）→ push
 #   （冲突重试一次）；发布后在线校验稳定与 Nightly 清单 / zip 的 SHA-256；
 # - 滚动 pre-release tag `nightly`（--prerelease，不传 --latest；非 v* 不触发 release.yml）。
 on:
@@ -14,8 +15,13 @@ on:
     branches:
       - main
   schedule:
-    - cron: "0 18 * * *"
+    - cron: "23 18 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Force rebuild even when main HEAD already equals the rolling nightly tag"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -28,6 +34,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     outputs:
+      skip: ${{ steps.gate.outputs.skip }}
       version_name: ${{ steps.ver.outputs.version_name }}
       version_code: ${{ steps.ver.outputs.version_code }}
     steps:
@@ -35,13 +42,40 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Skip gate (rolling tag nightly)
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          set -eu
+          if [ "${EVENT_NAME}" = "push" ]; then
+            echo "push event: always deploy docs + nightly"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${FORCE:-false}" = "true" ]; then
+            echo "force=true: bypass skip gate"
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          REMOTE_SHA="$(git ls-remote origin refs/tags/nightly 2>/dev/null | awk '{print $1}' | head -n 1 || true)"
+          if [ -n "${REMOTE_SHA}" ] && [ "${REMOTE_SHA}" = "${GITHUB_SHA}" ]; then
+            echo "main HEAD ${GITHUB_SHA} already built as rolling tag nightly; skipping"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Python
+        if: steps.gate.outputs.skip != 'true'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.x"
 
       - name: Compute nightly version (time-based code + monotonic guard)
         id: ver
+        if: steps.gate.outputs.skip != 'true'
         env:
           RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
           HEAD_SHA: ${{ github.sha }}
@@ -150,6 +184,7 @@ jobs:
           PY
 
       - name: Build Pages site (stable docs + nightly artifacts)
+        if: steps.gate.outputs.skip != 'true'
         env:
           VERSION_NAME: ${{ steps.ver.outputs.version_name }}
           VERSION_CODE: ${{ steps.ver.outputs.version_code }}
@@ -198,7 +233,7 @@ jobs:
           assert m["version_name"] == version_name, (m.get("version_name"), version_name)
           assert m["channel"] == "nightly", m.get("channel")
           assert m["version_code"] == version_code, (m.get("version_code"), version_code)
-          assert m["files_base"] == f"files/{version_name}", m["files_base"]
+          assert m["files_base"] == f"files/{version_name}-{version_code}", m["files_base"]
           assert m["files"], "nightly manifest has no files"
           for f in m["files"]:
               p = out / m["files_base"] / f["path"]
@@ -217,6 +252,7 @@ jobs:
           find pages -maxdepth 3 -type f | sort | head -30
 
       - name: Upload pages artifact
+        if: steps.gate.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pages-site
@@ -224,6 +260,7 @@ jobs:
           retention-days: 1
 
       - name: Upload nightly dist artifact
+        if: steps.gate.outputs.skip != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-dist
@@ -232,6 +269,7 @@ jobs:
 
   publish-nightly-release:
     needs: build
+    if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -264,6 +302,7 @@ jobs:
 
   publish-pages:
     needs: [build, publish-nightly-release]
+    if: needs.build.outputs.skip != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -305,7 +344,8 @@ jobs:
             rm -rf "$WORK"
             git clone --quiet --single-branch --branch gh-pages "git@github.com:${RELEASES_REPO}.git" "$WORK"
             # docs 全站（含 koreader 稳定 + screenshots + .nojekyll）+ koreader-nightly/*；
-            # 只覆盖同名文件、不删除 gh-pages 上已有文件 —— 稳定与 Nightly 频道互不覆盖。
+            # 重建 koreader-nightly/ 避免陈旧版本化散文件目录无限堆积；其余路径只覆盖同名文件、不触碰稳定 koreader/。
+            rm -rf "$WORK/koreader-nightly"
             cp -R pages/. "$WORK/"
             cd "$WORK"
             git add -A

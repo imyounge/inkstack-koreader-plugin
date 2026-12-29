@@ -72,6 +72,18 @@ class ReleaseNotesTests(unittest.TestCase):
             # 源文件未被意外改写
             self.assertIn("PLUGIN_VERSION_CODE = 9", (tmp / "main.lua").read_text(encoding="utf-8"))
 
+    def test_build_release_uses_versioned_files_base_for_nightly_only(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            main_lua = tmp / "main.lua"
+            main_lua.write_text('local PLUGIN_VERSION = "0.1.6"\nlocal PLUGIN_VERSION_CODE = 9\n', encoding="utf-8")
+            entries = [("main.lua", main_lua)]
+            stable = rk.build_release(tmp / "stable", "0.1.6", 9, "- 稳定说明", entries)
+            nightly = rk.build_release(tmp / "nightly", "0.1.6-nightly.20261230", 522410, "- 测试说明", entries)
+            self.assertEqual(stable["files_base"], "files/0.1.6")
+            self.assertEqual(nightly["files_base"], "files/0.1.6-nightly.20261230-522410")
+            self.assertTrue((tmp / "nightly" / nightly["files_base"] / "main.lua").is_file())
+
 
 class CliBuildTests(unittest.TestCase):
     def test_cli_build_with_explicit_version_code_passes(self):
