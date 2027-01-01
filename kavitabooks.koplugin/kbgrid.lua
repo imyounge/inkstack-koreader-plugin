@@ -1199,7 +1199,7 @@ function KbScrollGrid:init()
     self._orig_subtitle = self.subtitle
     -- B-05：本地过滤框（按名称纯本地筛选当前已加载列表，不联网、不落盘）
     self._local_filter_on = self.enable_local_filter and true or false
-    -- 工具栏是否显示「在线搜索 / 本地过滤」胶囊：所有书架页统一遵循设置页开关（默认开），
+    -- 工具栏是否显示「在线搜索 / 本地过滤」胶囊：所有书架页统一遵循设置页开关（默认关），
     -- 不再按页面强制显示，避免首页与资料库 / 搜索等子页按钮不一致。
     self._toolbar_search_on = kbsettings.getToolbarSearch()
     self._toolbar_filter_on = kbsettings.getToolbarSearch()

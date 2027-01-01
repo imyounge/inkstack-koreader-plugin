@@ -117,7 +117,7 @@ Switching sources does not affect books already downloaded on the device.
 - Reading performance: Memory-saving / Smooth profiles (auto default on first run, switchable manually; read-only device memory info shown below)
 - UI language: Auto / 简体中文 / English (takes effect after restarting KOReader)
 - Reading statistics and optional goals (leave blank or 0 to disable), home overview toggle
-- Open InkStack at startup, return to shelf after closing a book, show search and filter in the toolbar
+- Open InkStack at startup, return to shelf after closing a book, show search and filter in the toolbar (off by default)
 - Local storage: clear downloads, cover cache and leftover temp files
 - Kavita REST API toggle and status (Kavita source only, under "Advanced settings")
 - Check for updates and update channel
