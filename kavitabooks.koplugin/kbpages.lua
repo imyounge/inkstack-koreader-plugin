@@ -4092,12 +4092,22 @@ local function generic_download_and_open(plugin, series_title, book, opts)
         if not cell and grid and opts.entry and grid.cell_by_entry then
             cell = grid.cell_by_entry[opts.entry]
         end
+        local kbdlg = require("kbdlg")
         local cancel_after = opts.cancel_after
         local started = socket.gettime()
         local last_ui = -1
-        local on_progress = function(written)
+        local on_poll = function()
             if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
                 toast:cancel()
+                return false
+            end
+            if kbdlg.drainInputForCancel(toast) then return false end
+        end
+        local on_progress = function(written)
+            if kbdlg.drainInputForCancel(toast) then return false end
+            if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
+                toast:cancel()
+                return false
             end
             local now = socket.gettime()
             if (last_ui < 0 or now - last_ui >= 0.5) and not toast.cancelled then
@@ -4108,14 +4118,13 @@ local function generic_download_and_open(plugin, series_title, book, opts)
                 end
                 UIManager:forceRePaint()
             end
-            if UIManager.drainInput then UIManager:drainInput() end
             if toast.cancelled then return false end
         end
         local ext = tostring(book.ext or book.format or "epub"):lower():gsub("[^%w]", "")
         if ext == "" then ext = "epub" end
         local fallback_name = book.filename or book.download_name or book.title or book.text or "book"
         local path, filename_or_err, resp_headers = kbdownload.download_book(
-            book.download_url, dir, fallback_name, ext, on_progress)
+            book.download_url, dir, fallback_name, ext, on_progress, on_poll)
         toast:close()
         if cell then cell:clearProgress() end
         if not path then
@@ -5403,9 +5412,14 @@ local function open_cloud_book(plugin, grid, entry)
             run_connected(function()
                 local toast = show_progress_toast(T(_("正在下载：%1"), entry.title), nil)
                 local cell = grid and grid.cell_by_entry and grid.cell_by_entry[entry]
+                local kbdlg = require("kbdlg")
                 local started = socket.gettime()
                 local last_ui = -1
+                local on_poll = function()
+                    if kbdlg.drainInputForCancel(toast) then return false end
+                end
                 local on_progress = function(written)
+                    if kbdlg.drainInputForCancel(toast) then return false end
                     local now = socket.gettime()
                     if (last_ui < 0 or now - last_ui >= 0.5) and not toast.cancelled then
                         last_ui = now
@@ -5413,10 +5427,9 @@ local function open_cloud_book(plugin, grid, entry)
                         if cell then cell:setProgress(nil, kbpages.humanSize(written)) end
                         UIManager:forceRePaint()
                     end
-                    if UIManager.drainInput then UIManager:drainInput() end
                     if toast.cancelled then return false end
                 end
-                local path, filename = kbcloud.downloadBook(plugin, entry, { on_progress = on_progress })
+                local path, filename = kbcloud.downloadBook(plugin, entry, { on_progress = on_progress, on_poll = on_poll })
                 toast:close()
                 if cell then cell:clearProgress() end
                 if not path then
@@ -7219,13 +7232,24 @@ function kbpages.downloadAndOpen(plugin, series_title, book, opts)
             cell = grid.cell_by_entry[opts.entry]
         end
         -- 仅测试钩子（devAuto）使用：下载开始若干秒后自动触发同一取消路径
+        local kbdlg = require("kbdlg")
         local cancel_after = opts.cancel_after
         local started = socket.gettime()
         local last_ui = -1
         local dev_dumped = false
-        local on_progress = function(written)
+        local on_poll = function()
             if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
                 toast:cancel()
+                return false
+            end
+            if kbdlg.drainInputForCancel(toast) then return false end
+        end
+        local on_progress = function(written)
+            -- 下载是同步阻塞调用：先排空输入队列再刷新进度，避免取消点击被重绘拖延
+            if kbdlg.drainInputForCancel(toast) then return false end
+            if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
+                toast:cancel()
+                return false
             end
             -- 进度 UI 最多每 0.5 秒刷新一次：每次刷新都要等 EPDC 扫描完成，回调过频会拖慢下载。
             local now = socket.gettime()
@@ -7255,15 +7279,11 @@ function kbpages.downloadAndOpen(plugin, series_title, book, opts)
                 pcall(function() Device.screen.bb:writePNG(opts.dev_dump_path) end)
                 logger.info("KavitaBooks: devAuto dldump", opts.dev_dump_path)
             end
-            -- 下载是同步阻塞调用：主动抽取并处理输入队列，让「取消」按钮点击生效
-            if UIManager.drainInput then
-                UIManager:drainInput()
-            end
             if toast.cancelled then
                 return false
             end
         end
-        local ok, err = kbdownload.to_file(book.download_url, path, dir, on_progress)
+        local ok, err = kbdownload.to_file(book.download_url, path, dir, on_progress, on_poll)
         toast:close()
         if cell then cell:clearProgress() end
         if not ok then

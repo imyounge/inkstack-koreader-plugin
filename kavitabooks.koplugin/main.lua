@@ -1874,9 +1874,19 @@ function KavitaBooks:runUpdate(res, on_back)
     local cancel_after = is_dev and tonumber(os.getenv("KAVITA_DEV_UPDATE_CANCEL_AFTER") or "") or nil
     local dump_at = is_dev and tonumber(os.getenv("KAVITA_DEV_UPDATE_DUMP_AT") or "") or nil
     local dump_path = is_dev and os.getenv("KAVITA_DEV_UPDATE_DUMP_PATH") or nil
-    local on_progress = function(written, expected)
+    local kbdlg = require("kbdlg")
+    local on_poll = function()
         if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
             toast:cancel()
+            return false
+        end
+        if kbdlg.drainInputForCancel(toast) then return false end
+    end
+    local on_progress = function(written, expected)
+        if kbdlg.drainInputForCancel(toast) then return false end
+        if cancel_after and not toast.cancelled and (socket.gettime() - started) >= cancel_after then
+            toast:cancel()
+            return false
         end
         local now = socket.gettime()
         local need_dump = dump_at and dump_path and not dumped and expected > 0
@@ -1894,13 +1904,10 @@ function KavitaBooks:runUpdate(res, on_back)
             pcall(function() Device.screen.bb:writePNG(dump_path) end)
             logger.info("KavitaBooks: devAuto update dump", dump_path)
         end
-        if UIManager.drainInput then UIManager:drainInput() end
         if toast.cancelled then return false end
     end
-    local ok, err = kbupdate.install(manifest, res.manifest_url, { on_progress = on_progress })
+    local ok, err = kbupdate.install(manifest, res.manifest_url, { on_progress = on_progress, on_poll = on_poll })
     toast:close()
-    if kbpages.waitEpdc then kbpages.waitEpdc() end
-    UIManager:forceRePaint()
     if not ok then
         if err == "cancelled" or toast.cancelled then
             logger.info("KavitaBooks: plugin update cancelled")
