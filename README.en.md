@@ -130,7 +130,7 @@ Switching sources does not affect books already downloaded on the device.
 | Nightly (early access) | `koreader-nightly/latest.json`, built automatically from `main` | Trying new features early; occasional instability is possible |
 
 - **Prompt-only updates**: Auto-check at most once per 24 hours when opening the shelf, or check manually in Settings. You always confirm downloads/installs.
-- **`version_code` rules**: Both channels compare integer `version_code`. Nightly uses monotonic time-based codes; from the next stable release (`v0.1.7`) onward, stable builds use the same monotonic time-based sequence (higher than all published versions), so Nightly users can move back to Stable via normal update prompts once a new Stable is released. The currently published `v0.1.6` still carries the older small `version_code=9`.
+- **`version_code` rules**: Both channels compare integer `version_code`. Nightly and Stable builds from `v0.1.7` onward share the same monotonic time-based sequence (always higher than all published versions), so Nightly users can move back to Stable via normal update prompts once a new Stable is released.
 - **No automatic downgrade**: Switching channels never downgrades or auto-installs silently. To install an older Stable zip immediately over a higher-coded Nightly, download and overwrite the plugin folder manually and restart KOReader; settings and books are kept.
 
 > Older `1.x` clients and early `0.x` builds (`0.1.0`, `0.1.1`–`0.1.3`) lack `version_code` or point to retired update URLs, so they need a one-time manual overwrite with the latest Stable zip before auto-updates work; `v1.6.1` is the bridge release kept for that transition. See [CHANGELOG](CHANGELOG.md) for details.

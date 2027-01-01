@@ -2,14 +2,19 @@
 
 ## 未发布（Nightly）
 
-- 更新说明可读性优化：应用内更新弹窗改为分行短要点，不再混入版本号递增、README 同步等内部记账条目。
-- 工具栏「在线搜索 / 本地过滤」胶囊默认改为关闭（设置 → 阅读与书架 →「工具栏显示搜索与过滤」可手动开启；搜索入口仍在首页菜单与「过滤当前列表」）。
-- 修复高分辨率设备（如 1264×1680 的 Kindle Oasis / Kobo Libra）书架网格与列表页最底部出现一条横向黑线的问题：书架内容宽度改为至少扣掉纵向滚动条占用的 `3×scroll_bar_width`，消除 `px(9)` 取整后比该值小 1~2px 导致的横向溢出，不再误画横向滚动条。
+## v0.1.7 — 2027-01-02
+
+- 新增跨平台 WebDAV 阅读统计同步 v1 与设备管理（多设备时长/打卡汇总与移除设备）。
 - 新增在插件书架页顶部（标题栏与工具栏区域）下滑唤出 KOReader 菜单栏，并在左上角 `☰` 菜单底部增加「KOReader 菜单…」保底入口；已停留在墨栈页时点顶栏墨栈图标仅关闭菜单，不重复叠页；从该菜单打开书籍前自动收起墨栈页。
-- 修复点根页 `×` →「退出 KOReader」后偶发仍停留在插件页面未完全退出的问题：统一走 `prepareForExit()` 并置位退出守卫（拦截在途 `NetworkMgr:runWhenConnected`、`handleDocumentClosed`、`fm_restore_check`、`scheduleBackgroundProbe`、`showStats` 等回调重新打开页面），同时兜底扫描并关闭窗口栈上任何未跟踪或关闭抛错的墨栈页面。
-- 修复下载书籍与插件更新时点击「取消」响应迟缓或无反应的问题：新增有上限的 `kbdlg.drainInputForCancel()`（SDL 平台允许空轮询 20 次推进 Cocoa 事件循环）并先排空输入队列再刷新进度，`kbdownload.to_file` / `download_book` / `kbcloud.downloadBook` / `kbupdate.install` 新增解耦的 30ms `on_poll` 回调；`toast:close()` 补齐 `"ui"` 区域关闭与重绘，消除取消后进度框残留；`flash_ui` 开启时跳过按钮回调内重复全刷。
 - 删除本地书籍保留 `.sdr` 阅读进度与书签，并新增云端文件更新检测（`kbfingerprint.lua`）：下载完成时记录服务端元数据快照（ETag / Content-Length / Last-Modified / updated）与本地 `partialMD5`；浏览 Kavita / 通用 OPDS / WebDAV 在线列表时提示「更新 / 有更新」，点开已下载书籍且远端有变化时弹窗提供「更新并打开 / 打开旧版 / 取消」；更新后哈希变化时提示本地书签与高亮仍保留在 `.sdr` 中。
-- 发布脚本统一稳定版与 Nightly 的 `version_code` 生成规则：自下一稳定版起稳定版也采用单调递增时间码，Nightly 用户可在新稳定版发布后直接提示升级回稳定版（仍需确认安装）。
+- 修复下载书籍与插件更新时点击「取消」响应迟缓或无反应的问题：新增有上限的 `kbdlg.drainInputForCancel()`（SDL 平台允许空轮询 20 次推进 Cocoa 事件循环）并先排空输入队列再刷新进度，`kbdownload.to_file` / `download_book` / `kbcloud.downloadBook` / `kbupdate.install` 新增解耦的 30ms `on_poll` 回调；`toast:close()` 补齐 `"ui"` 区域关闭与重绘，消除取消后进度框残留；`flash_ui` 开启时跳过按钮回调内重复全刷。
+- 修复点根页 `×` →「退出 KOReader」后偶发仍停留在插件页面未完全退出的问题：统一走 `prepareForExit()` 并置位退出守卫（拦截在途 `NetworkMgr:runWhenConnected`、`handleDocumentClosed`、`fm_restore_check`、`scheduleBackgroundProbe`、`showStats` 等回调重新打开页面），同时兜底扫描并关闭窗口栈上任何未跟踪或关闭抛错的墨栈页面。
+- 修复高分辨率设备（如 1264×1680 的 Kindle Oasis / Kobo Libra）书架网格与列表页最底部出现一条横向黑线的问题：书架内容宽度改为至少扣掉纵向滚动条占用的 `3×scroll_bar_width`，消除 `px(9)` 取整后比该值小 1~2px 导致的横向溢出，不再误画横向滚动条。
+- 系列列表不再把 Kavita 估算页数当作副信息显示。
+- 工具栏「在线搜索 / 本地过滤」胶囊默认改为关闭（设置 → 阅读与书架 →「工具栏显示搜索与过滤」可手动开启；搜索入口仍在首页菜单与「过滤当前列表」）。
+- 更新说明可读性优化：应用内更新弹窗改为分行短要点，不再混入版本号递增、README 同步等内部记账条目。
+- 发布脚本统一稳定版与 Nightly 的 `version_code` 生成规则：自本版起稳定版也采用单调递增时间码，Nightly 用户可在新稳定版发布后直接提示升级回稳定版（仍需确认安装）。
+- 版本：`version` 由 `0.1.6` 升为 `0.1.7`，`PLUGIN_VERSION_CODE` 切换为单调递增时间码（高于所有已发布稳定版与 Nightly）；清单 schema、路径白名单与更新机制均不变。
 ## v0.1.6 — 2026-12-24
 
 - 启动直达墨栈：KOReader 启动后的首个文件管理器自动进入墨栈书架（设置 → 阅读与书架可关闭，默认开），首屏先显示「正在加载我的书架…」占位页，不再闪现 KOReader 文件管理器；仅当 SimpleUI 启动主页实际生效时才等待其主页入栈并弹出兼容提示（可一键关闭 SimpleUI 启动主页）；直接打开书籍或以目录参数启动时不抢层，根页 `×` 与返回键弹出「离开墨栈」选择框（返回 KOReader / 退出 KOReader / 取消）。

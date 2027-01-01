@@ -130,7 +130,7 @@ Skill 源文件：[skills/install-kavita-books-koreader/SKILL.md](skills/install
 | Nightly（尝鲜） | `koreader-nightly/latest.json`（由 `main` 分支自动构建到分发仓 `gh-pages` 的 `koreader-nightly/` 目录） | 想提前体验最新功能、能接受偶发不稳定的用户 |
 
 - **只提示、不静默安装**：打开书架时自动检查（同设备 24 小时内最多一次）或在设置里手动「检查更新」，发现新版本后由你确认下载安装。
-- **版本码（`version_code`）规则**：稳定版与 Nightly 的比较以整数 `version_code` 为准。Nightly 使用单调递增的时间码；自下一个稳定版（`v0.1.7` 起）起，稳定版打包脚本同样生成高于线上所有版本的时间码，因此 Nightly 用户之后可以直接收到新稳定版提示并就地升级回稳定版。当前已发布的 `v0.1.6` 稳定版仍是旧版小整数 `version_code=9`。
+- **版本码（`version_code`）规则**：稳定版与 Nightly 的比较以整数 `version_code` 为准。Nightly 与 `v0.1.7` 起的稳定版共用同一单调递增时间码序列（打包脚本始终生成高于线上所有版本的时间码），因此 Nightly 用户在新稳定版发布后可以直接收到升级提示并就地切回稳定版。
 - **不会自动切回**：把通道从 Nightly 切回稳定后，插件不会后台自动降级或自动替换文件。若目标稳定版的 `version_code` 低于当前 Nightly，需手动覆盖安装稳定版 zip；重启 KOReader 后设置与书籍不受影响。
 
 > 更早的 `1.x` 客户端与早期 `0.x`（`0.1.0` 以及 `0.1.1`–`0.1.3`）缺少 `version_code` 或更新地址已失效，需要手动覆盖安装一次最新稳定版 zip 后才能继续自动更新；`v1.6.1` 是为该过渡保留的桥接版。完整说明见 [CHANGELOG](CHANGELOG.md)。
