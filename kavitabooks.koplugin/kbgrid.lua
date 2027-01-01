@@ -1148,7 +1148,11 @@ function KbScrollGrid:init()
     self.fs_status = 13
     self.scroll_bar_width = px(3)
     self.gutter = px(9)
-    self.layout_w = self.inner_w - self.gutter
+    -- 内容宽必须同时给纵向滚动条留出 ScrollableContainer 的 3*scroll_bar_width 预算：
+    -- 高分辨率屏上 px(9) 取整后可能小于 3*px(3)（如 1264 宽：19 < 21），内容就会比
+    -- 可用宽多 1~2px，被 ScrollableContainer 判定为可横向滚动，在滚动区底部画出横向
+    -- 滚动条（溢出仅 1~2px 时滑块几乎占满轨道，视觉上是一条全宽黑线）。
+    self.layout_w = self.inner_w - math.max(self.gutter, 3 * self.scroll_bar_width)
     if self.view_mode == "list" then
         self.nb_cols = 1
         self.item_margin = px(6)
