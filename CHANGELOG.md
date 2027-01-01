@@ -8,6 +8,7 @@
 - 新增在插件书架页顶部（标题栏与工具栏区域）下滑唤出 KOReader 菜单栏，并在左上角 `☰` 菜单底部增加「KOReader 菜单…」保底入口；已停留在墨栈页时点顶栏墨栈图标仅关闭菜单，不重复叠页；从该菜单打开书籍前自动收起墨栈页。
 - 修复点根页 `×` →「退出 KOReader」后偶发仍停留在插件页面未完全退出的问题：统一走 `prepareForExit()` 并置位退出守卫（拦截在途 `NetworkMgr:runWhenConnected`、`handleDocumentClosed`、`fm_restore_check`、`scheduleBackgroundProbe`、`showStats` 等回调重新打开页面），同时兜底扫描并关闭窗口栈上任何未跟踪或关闭抛错的墨栈页面。
 - 修复下载书籍与插件更新时点击「取消」响应迟缓或无反应的问题：新增有上限的 `kbdlg.drainInputForCancel()`（SDL 平台允许空轮询 20 次推进 Cocoa 事件循环）并先排空输入队列再刷新进度，`kbdownload.to_file` / `download_book` / `kbcloud.downloadBook` / `kbupdate.install` 新增解耦的 30ms `on_poll` 回调；`toast:close()` 补齐 `"ui"` 区域关闭与重绘，消除取消后进度框残留；`flash_ui` 开启时跳过按钮回调内重复全刷。
+- 删除本地书籍保留 `.sdr` 阅读进度与书签，并新增云端文件更新检测（`kbfingerprint.lua`）：下载完成时记录服务端元数据快照（ETag / Content-Length / Last-Modified / updated）与本地 `partialMD5`；浏览 Kavita / 通用 OPDS / WebDAV 在线列表时提示「更新 / 有更新」，点开已下载书籍且远端有变化时弹窗提供「更新并打开 / 打开旧版 / 取消」；更新后哈希变化时提示本地书签与高亮仍保留在 `.sdr` 中。
 - 发布脚本统一稳定版与 Nightly 的 `version_code` 生成规则：自下一稳定版起稳定版也采用单调递增时间码，Nightly 用户可在新稳定版发布后直接提示升级回稳定版（仍需确认安装）。
 ## v0.1.6 — 2026-12-24
 

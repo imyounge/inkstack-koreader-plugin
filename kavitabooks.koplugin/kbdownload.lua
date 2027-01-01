@@ -202,9 +202,9 @@ local POLL_INTERVAL_SEC = 0.03
 
 -- 下载 remote_url 到 dest_path（dir_path 可省略，用于确保目录存在）
 -- on_progress（可选）：节流回调 on_progress(written_bytes)；
--- 返回 true 或 nil, err（失败/取消都会清理 .part 临时文件）
 -- on_poll（可选）：高频轻量轮询回调 on_poll()（约每 30ms 调用一次，用于排空输入队列）；
 --   任一回调返回 false 表示用户取消 → 中断传输、删除 .part、返回 nil, "cancelled"
+-- 返回 true, response_headers 或 nil, err（失败/取消都会清理 .part 临时文件）
 function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress, on_poll)
     if not remote_url or remote_url == "" then
         return nil, _("下载地址为空")
@@ -307,7 +307,7 @@ function kbdownload.to_file(remote_url, dest_path, dir_path, on_progress, on_pol
         -- 二次失败会把 .bak 改回原名，旧书不会丢（不再「先删旧文件再重试」）。
         local renamed, rerr = kbdownload.replaceFile(tmp, dest_path)
         if renamed then
-            return true
+            return true, headers
         end
         util.removeFile(tmp)
         return nil, _("保存文件失败：") .. tostring(rerr)

@@ -607,7 +607,16 @@ function kbdevauto.run(kbpages, plugin, action, helpers)
             local f2 = io.open(sdr2_file, "wb"); if f2 then f2:write("x"); f2:close() end
             local removed = kbpages.deleteLocalBook(book)
             expect(removed == true, "delete_book_ok")
-            expect(lfs.attributes(test_dir, "mode") == nil, "delete_sidecar_recursive")
+            expect(lfs.attributes(book, "mode") == nil, "delete_book_removed")
+            expect(lfs.attributes(sdr_meta, "mode") == "file", "delete_sidecar_preserved")
+            expect(lfs.attributes(sdr2_file, "mode") == "file", "delete_sidecar2_preserved")
+            -- 测试收尾清理临时测试目录
+            os.remove(sdr_meta)
+            lfs.rmdir(test_dir .. "/book.sdr/nested")
+            lfs.rmdir(test_dir .. "/book.sdr")
+            os.remove(sdr2_file)
+            lfs.rmdir(test_dir .. "/book.epub.sdr")
+            lfs.rmdir(test_dir)
             next_step(0.6)
             return
         elseif kind == "returntoggle" then
